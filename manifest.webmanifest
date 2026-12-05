@@ -1,0 +1,10 @@
+{
+  "name": "SmartCenter AI",
+  "short_name": "SmartCenter",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#08111f",
+  "theme_color": "#08111f",
+  "lang": "pt-BR",
+  "description": "Central de operações do negócio digital"
+}

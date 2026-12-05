@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#08111f"><meta name="description" content="SmartCenter AI — central de operações do negócio digital">
+<link rel="manifest" href="manifest.webmanifest">
+<title>SmartCenter AI — Autonomous Business</title>
+<style>
+:root{--bg:#08111f;--panel:#101d30;--panel2:#14243a;--line:#263b56;--txt:#edf5ff;--muted:#9bb0c9;--mint:#70e1c1;--blue:#6ea8ff;--amber:#f2c879;--red:#ff8b8b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#132744 0,#08111f 55%);color:var(--txt);font:15px Inter,system-ui,Arial,sans-serif}
+.wrap{max-width:1180px;margin:auto;padding:20px 16px 56px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{font-size:21px;font-weight:850;letter-spacing:.5px}.brand span{color:var(--mint)}.tag{border:1px solid #326451;color:var(--mint);border-radius:99px;padding:7px 11px;font-size:11px;letter-spacing:.5px}
+.hero{padding:27px 0 20px}.eyebrow{color:var(--mint);font-size:11px;letter-spacing:1.6px;font-weight:800}.hero h1{font-size:clamp(28px,5vw,45px);line-height:1.08;margin:9px 0}.hero p{color:var(--muted);max-width:760px;line-height:1.6;margin:0}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.card{background:linear-gradient(145deg,rgba(17,31,50,.98),rgba(14,26,43,.98));border:1px solid var(--line);border-radius:17px;padding:16px;min-width:0}.metric .label{font-size:12px;color:var(--muted)}.metric .value{font-size:27px;font-weight:800;margin:8px 0 3px}.hint{font-size:11px;color:var(--muted)}
+.layout{display:grid;grid-template-columns:1.15fr .85fr;gap:13px;margin-top:14px}.section-title{font-size:17px;margin:0 0 12px}.muted{color:var(--muted);line-height:1.55}.field,select,textarea{width:100%;background:#091525;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font:inherit}.field:focus,textarea:focus,select:focus{outline:1px solid var(--mint)}
+.btn{background:var(--mint);color:#062019;border:0;border-radius:10px;padding:11px 14px;font-weight:800;cursor:pointer}.btn.secondary{background:#1b304a;color:var(--txt);border:1px solid #38516f}.btn.warn{background:#3a2c17;color:#ffe1a3;border:1px solid #6b5229}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.row .btn{flex:0 0 auto}.stack{display:grid;gap:9px}.agent{display:flex;gap:11px;align-items:flex-start;padding:11px 0;border-bottom:1px solid var(--line)}.agent:last-child{border:0}.ico{width:34px;height:34px;border-radius:10px;background:#1a304a;display:grid;place-items:center;font-size:17px;flex:none}.agent b{display:block;font-size:13px}.agent small{color:var(--muted);line-height:1.4}.status{font-size:10px;color:var(--amber);border:1px solid #6b5229;border-radius:99px;padding:4px 7px;white-space:nowrap}
+.item{border-top:1px solid var(--line);padding:11px 0}.item:first-child{border-top:0}.item strong{font-size:13px}.item small{display:block;color:var(--muted);margin-top:4px;line-height:1.45}
+.notice{border:1px solid #6b5229;background:#2b2417;color:#ffe6b4;border-radius:13px;padding:12px;font-size:12px;line-height:1.55;margin-top:14px}
+.log{white-space:pre-wrap;background:#091525;border:1px solid var(--line);border-radius:10px;padding:11px;color:var(--mint);font-size:12px;min-height:44px;margin-top:10px}
+.badge{font-size:10px;border-radius:99px;padding:4px 7px;background:#193b35;color:var(--mint)}.footer{text-align:center;color:var(--muted);font-size:11px;padding:25px 0}
+.tabs{display:flex;gap:7px;flex-wrap:wrap;margin:15px 0}.tab{background:#102039;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:8px 12px;font-size:12px}.tab.active{color:var(--mint);border-color:#3b7968}
+@media(max-width:780px){.grid{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}.wrap{padding:16px 12px 40px}.metric .value{font-size:23px}}
+</style></head>
+<body><main class="wrap">
+<header class="top"><div class="brand">SMARTCENTER<span>.AI</span></div><div class="tag">AUTONOMOUS BUSINESS • MVP 2.0</div></header>
+<section class="hero"><div class="eyebrow">WORLDWIDE OPPORTUNITY ENGINE</div><h1>Um negócio digital.<br>Uma central de comando.</h1><p>Organize afiliados, loja própria, tendências, conteúdo e resultados num único lugar. Esta versão já guarda seus dados neste navegador; as integrações externas serão conectadas nas próximas etapas.</p></section>
+<section class="grid">
+ <div class="card metric"><div class="label">Comissões confirmadas</div><div class="value" id="comm">€0,00</div><div class="hint">Somente valores pagos/confirmados</div></div>
+ <div class="card metric"><div class="label">Vendas da loja</div><div class="value" id="sales">€0,00</div><div class="hint">Valor bruto dos pedidos registrados</div></div>
+ <div class="card metric"><div class="label">Produtos monitorados</div><div class="value" id="products">0</div><div class="hint">Afiliados + loja própria</div></div>
+ <div class="card metric"><div class="label">Tarefas no radar</div><div class="value" id="tasks">0</div><div class="hint">Comandos guardados neste dispositivo</div></div>
+</section>
+<div class="tabs"><span class="tab active">Visão geral</span><span class="tab">Radar mundial</span><span class="tab">Agentes IA</span><span class="tab">Comercial</span><span class="tab">Financeiro</span></div>
+<section class="layout">
+ <div class="card">
+  <h2 class="section-title">Central de comandos</h2>
+  <p class="muted">Diga o que o negócio deve preparar. O MVP transforma o comando numa tarefa organizada. Ainda não chama serviços externos nem executa pesquisas reais.</p>
+  <textarea id="command" rows="3" placeholder="Ex.: Analise tendências de acessórios de viagem no mundo e prepare uma lista de produtos com boa comissão."></textarea>
+  <div class="row" style="margin-top:9px"><button class="btn" onclick="createTask()">Criar tarefa</button><button class="btn secondary" onclick="document.getElementById('command').value=''">Limpar</button></div>
+  <div class="log" id="commandLog">Aguardando seu primeiro comando.</div>
+  <div class="item"><strong>Fila de execução</strong><div id="taskList" class="muted">Nenhuma tarefa cadastrada.</div></div>
+ </div>
+ <div class="card">
+  <h2 class="section-title">Agentes especializados</h2>
+  <div class="agent"><div class="ico">🌍</div><div><b>Radar global</b><small>Planejado: observar sinais de procura e tendências por país/categoria.</small></div><span class="status">A integrar</span></div>
+  <div class="agent"><div class="ico">🔎</div><div><b>Analista comercial</b><small>Planejado: comparar preço, comissão, concorrência, custos e margem.</small></div><span class="status">A integrar</span></div>
+  <div class="agent"><div class="ico">🎬</div><div><b>Estúdio criativo</b><small>Planejado: preparar textos, roteiros, imagens e vídeos sem rosto.</small></div><span class="status">A integrar</span></div>
+  <div class="agent"><div class="ico">🛒</div><div><b>Operador de loja</b><small>Planejado: catálogo, pedidos, estoque e atendimento.</small></div><span class="status">A integrar</span></div>
+  <div class="agent"><div class="ico">📊</div><div><b>Diretor financeiro</b><small>Planejado: reconciliar comissões, vendas, custos e lucro líquido.</small></div><span class="status">A integrar</span></div>
+ </div>
+</section>
+<section class="layout">
+ <div class="card">
+  <h2 class="section-title">Catálogo global</h2>
+  <div class="row"><input class="field" id="pname" placeholder="Nome do produto"><input class="field" id="pprice" type="number" min="0" step=".01" placeholder="Preço"></div>
+  <div class="row" style="margin-top:8px"><select id="ptype"><option value="Afiliado">Afiliado</option><option value="Loja própria">Loja própria</option></select><select id="pcountry"><option>Itália</option><option>Alemanha</option><option>França</option><option>Espanha</option><option>Estados Unidos</option><option>Reino Unido</option><option>Global / outro</option></select></div>
+  <input class="field" id="plink" style="margin-top:8px" placeholder="URL do produto ou link afiliado">
+  <button class="btn" style="margin-top:9px" onclick="addProduct()">Salvar produto</button>
+  <div id="productList" class="muted" style="margin-top:10px">Nenhum produto cadastrado.</div>
+ </div>
+ <div class="card">
+  <h2 class="section-title">Livro financeiro</h2>
+  <p class="muted">Registre separadamente comissões de afiliados e vendas da loja. O lucro líquido só será calculado quando custos e taxas também forem registrados.</p>
+  <div class="row"><select id="rtype"><option value="commission">Comissão confirmada</option><option value="sale">Venda da loja</option><option value="expense">Despesa</option></select><input class="field" id="rvalue" type="number" min="0" step=".01" placeholder="Valor (€)"></div>
+  <input class="field" id="rnote" style="margin-top:8px" placeholder="Descrição / referência">
+  <button class="btn" style="margin-top:9px" onclick="addFinance()">Registrar movimento</button>
+  <div id="financeList" class="muted" style="margin-top:10px">Nenhum movimento registrado.</div>
+ </div>
+</section>
+<section class="notice"><b>Transparência do MVP:</b> esta aplicação ainda não está conectada a Amazon, Google Trends, TikTok, Instagram, fornecedores, pagamentos ou bancos. Não apresenta tendências ao vivo nem gera vendas sozinha. Os dados ficam guardados no armazenamento local deste navegador; faça exportações de segurança. A autonomia real será ativada por etapas, usando APIs e integrações oficiais. Publicações, pagamentos, compras, reembolsos e compromissos financeiros terão limites e controles para evitar ações prejudiciais.</section>
+<div class="row" style="margin-top:12px"><button class="btn secondary" onclick="exportData()">Exportar meus dados</button><button class="btn secondary" onclick="document.getElementById('importFile').click()">Importar dados</button><input id="importFile" type="file" accept="application/json" style="display:none" onchange="importData(event)"></div>
+<div class="footer">SMARTCENTER AI • MVP 2.0 • Dados locais neste dispositivo • Construção por etapas</div>
+</main>
+<script>
+const KEY='smartcenter_ai_mvp2';
+let db=load();
+function fresh(){return {products:[],tasks:[],finance:[]}}
+function load(){try{return JSON.parse(localStorage.getItem(KEY))||fresh()}catch(e){return fresh()}}
+function save(){localStorage.setItem(KEY,JSON.stringify(db));render()}
+const euro=n=>new Intl.NumberFormat('pt-IT',{style:'currency',currency:'EUR'}).format(Number(n)||0);
+function el(id){return document.getElementById(id)}
+function render(){
+ let commissions=db.finance.filter(x=>x.type==='commission').reduce((a,x)=>a+x.value,0);
+ let sales=db.finance.filter(x=>x.type==='sale').reduce((a,x)=>a+x.value,0);
+ el('comm').textContent=euro(commissions);el('sales').textContent=euro(sales);el('products').textContent=db.products.length;el('tasks').textContent=db.tasks.length;
+ el('productList').innerHTML=db.products.length?db.products.map((p,i)=>`<div class="item"><strong>${esc(p.name)}</strong><small>${esc(p.type)} • ${esc(p.country)} • ${euro(p.price)} ${p.url?'• link cadastrado':''}</small></div>`).join(''):'Nenhum produto cadastrado.';
+ el('taskList').innerHTML=db.tasks.length?db.tasks.slice().reverse().map(t=>`<div class="item"><strong>${esc(t.title)}</strong><small>${esc(t.command)} • ${new Date(t.created).toLocaleString('pt-IT')}</small></div>`).join(''):'Nenhuma tarefa cadastrada.';
+ el('financeList').innerHTML=db.finance.length?db.finance.slice().reverse().slice(0,8).map(x=>`<div class="item"><strong>${x.type==='commission'?'Comissão':x.type==='sale'?'Venda':'Despesa'} • ${euro(x.value)}</strong><small>${esc(x.note||'Sem descrição')} • ${new Date(x.created).toLocaleDateString('pt-IT')}</small></div>`).join(''):'Nenhum movimento registrado.';
+}
+function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function createTask(){let c=el('command').value.trim();if(!c){el('commandLog').textContent='Escreva um comando.';return}
+ let t={id:Date.now(),title:c.length>52?c.slice(0,49)+'...':c,command:c,created:new Date().toISOString(),status:'queued'};
+ db.tasks.push(t);save();el('command').value='';el('commandLog').textContent='Comando guardado na fila. Próxima etapa de desenvolvimento: ligar esta fila ao orquestrador de agentes e às fontes de dados oficiais.'}
+function addProduct(){let name=el('pname').value.trim(),price=Number(el('pprice').value);if(!name||!Number.isFinite(price)||price<0){alert('Informe nome e preço válido.');return}
+ db.products.push({name,price,type:el('ptype').value,country:el('pcountry').value,url:el('plink').value.trim(),created:new Date().toISOString()});save();el('pname').value='';el('pprice').value='';el('plink').value=''}
+function addFinance(){let value=Number(el('rvalue').value);if(!Number.isFinite(value)||value<0){alert('Informe um valor válido.');return}
+ db.finance.push({type:el('rtype').value,value,note:el('rnote').value.trim(),created:new Date().toISOString()});save();el('rvalue').value='';el('rnote').value=''}
+function exportData(){let blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='smartcenter-ai-backup.json';a.click();URL.revokeObjectURL(a.href)}
+function importData(ev){let f=ev.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!Array.isArray(x.products)||!Array.isArray(x.tasks)||!Array.isArray(x.finance))throw Error();db=x;save();alert('Dados importados.')}catch(e){alert('Arquivo inválido.')}};r.readAsText(f)}
+render();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{})); }
+</script>
+</body></html>
