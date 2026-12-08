@@ -100,6 +100,24 @@ function importData(ev){let f=ev.target.files[0];if(!f)return;let r=new FileRead
 const tabs=document.querySelectorAll('.tabs .tab');
 const cards=[null,document.querySelector('.agent')?.closest('.card'),document.querySelector('.agent')?.closest('.card'),document.querySelector('#productList')?.closest('.card'),document.querySelector('#financeList')?.closest('.card')];
 tabs.forEach((tab,i)=>{tab.setAttribute('role','button');tab.tabIndex=0;tab.addEventListener('click',()=>{tabs.forEach(t=>t.classList.remove('active'));tab.classList.add('active');if(i===0){window.scrollTo({top:0,behavior:'smooth'});return;}cards[i]?.scrollIntoView({behavior:'smooth',block:'start'});});});
+ const tabs = document.querySelectorAll('.tab');
+const cards = document.querySelectorAll('.layout .card');
+const targets = [
+  document.querySelector('.hero'),
+  cards[1],
+  cards[1],
+  cards[2],
+  cards[3]
+];
+
+tabs.forEach((tab, i) => {
+  tab.style.cursor = 'pointer';
+  tab.addEventListener('click', () => {
+    tabs.forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    targets[i]?.scrollIntoView({behavior:'smooth', block:'start'});
+  });
+});
  render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{})); }
 </script>
