@@ -97,7 +97,10 @@ function addFinance(){let value=Number(el('rvalue').value);if(!Number.isFinite(v
  db.finance.push({type:el('rtype').value,value,note:el('rnote').value.trim(),created:new Date().toISOString()});save();el('rvalue').value='';el('rnote').value=''}
 function exportData(){let blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='smartcenter-ai-backup.json';a.click();URL.revokeObjectURL(a.href)}
 function importData(ev){let f=ev.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!Array.isArray(x.products)||!Array.isArray(x.tasks)||!Array.isArray(x.finance))throw Error();db=x;save();alert('Dados importados.')}catch(e){alert('Arquivo inválido.')}};r.readAsText(f)}
-render();
+const tabs=document.querySelectorAll('.tabs .tab');
+const cards=[null,document.querySelector('.agent')?.closest('.card'),document.querySelector('.agent')?.closest('.card'),document.querySelector('#productList')?.closest('.card'),document.querySelector('#financeList')?.closest('.card')];
+tabs.forEach((tab,i)=>{tab.setAttribute('role','button');tab.tabIndex=0;tab.addEventListener('click',()=>{tabs.forEach(t=>t.classList.remove('active'));tab.classList.add('active');if(i===0){window.scrollTo({top:0,behavior:'smooth'});return;}cards[i]?.scrollIntoView({behavior:'smooth',block:'start'});});});
+ render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{})); }
 </script>
 </body></html>
