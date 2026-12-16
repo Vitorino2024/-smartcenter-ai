@@ -10,15 +10,28 @@ This branch is a safety/audit step. It does not change the live Worker, GitHub P
 - `/api/status` and `/api/command` have no application authentication in the supplied v5 source.
 - The current frontend's main branch stores its records in browser `localStorage`; it is not connected to the D1 API.
 
+## Production D1 inspection — observed 2026-12-16
+
+Read-only queries were executed in the Cloudflare D1 console for the production database `smartcenter-db`.
+
+- The database contains the application tables `products`, `tasks`, `research_items`, `campaigns`, `finance_entries`, `agent_runs`, and `app_settings`, plus Cloudflare's internal `_cf_KV` table.
+- The visible application indexes include `idx_finance_date`, `idx_products_country`, `idx_research_country`, and `idx_tasks_status`.
+- The observed `tasks` definition includes `id`, `title`, `description`, `status` (default `pending`), `scheduled_at`, `executed_at`, and `created_at`.
+- The observed `agent_runs` definition has exactly these columns: `id`, `agent_name` (NOT NULL), `task`, `status`, `result`, `started_at`, `finished_at`, and `created_at`.
+- The recent history shows `scheduler` rows with successful insert status and a result explicitly stating that the Cron trigger was received and recorded but no external action was executed.
+- The screenshots show hourly records. This confirms trigger logging, not task execution.
+
+The schema inspection was read-only. No table, column, index, or record was changed by this audit.
+
 ## Required before implementing a production task runner
 
-1. Run the read-only SQL in `cloudflare/diagnostics/inspect-production-d1.sql`.
-2. Save/export a D1 backup before any schema change.
-3. Compare exact production column definitions and status values with the proposed Worker.
-4. Define task types and permitted actions. A generic natural-language task must not be marked completed unless its work was actually performed.
-5. Add bounded processing, concurrency protection/atomic claiming, retry limits, failure logging, and idempotency before enabling scheduled task consumption.
-6. Secure all data-changing and data-reading API routes with authentication. CORS is not authentication.
-7. Integrate the frontend only after API contract and authentication tests pass.
+1. Preserve a D1 export/backup before any schema change.
+2. Confirm all remaining table columns and actual `tasks.status` values before using them in writes or state transitions.
+3. Define explicit task types and permitted actions. A generic natural-language task must not be marked completed unless its work was actually performed.
+4. Add bounded processing, concurrency protection/atomic claiming, retry limits, failure logging, and idempotency before enabling scheduled task consumption.
+5. Secure all data-changing and data-reading API routes with authentication. CORS is not authentication.
+6. Integrate the frontend only after API contract and authentication tests pass.
+7. Test against a disposable/staging database first; do not experiment on production records.
 
 ## Cost and external-action policy
 
