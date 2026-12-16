@@ -17,6 +17,7 @@ Read-only queries were executed in the Cloudflare D1 console for the production 
 - The database contains the application tables `products`, `tasks`, `research_items`, `campaigns`, `finance_entries`, `agent_runs`, and `app_settings`, plus Cloudflare's internal `_cf_KV` table.
 - The visible application indexes include `idx_finance_date`, `idx_products_country`, `idx_research_country`, and `idx_tasks_status`.
 - The observed `tasks` definition includes `id`, `title`, `description`, `status` (default `pending`), `scheduled_at`, `executed_at`, and `created_at`.
+- **Compatibility warning:** the staged v6 Worker inserts new tasks with status `queued`, while production's observed default is `pending`. The accepted status vocabulary has not yet been confirmed. Do not deploy the staged Worker or change task statuses until the actual values and frontend expectations are verified.
 - The observed `agent_runs` definition has exactly these columns: `id`, `agent_name` (NOT NULL), `task`, `status`, `result`, `started_at`, `finished_at`, and `created_at`.
 - The recent history shows `scheduler` rows with successful insert status and a result explicitly stating that the Cron trigger was received and recorded but no external action was executed.
 - The screenshots show hourly records. This confirms trigger logging, not task execution.
@@ -26,7 +27,7 @@ The schema inspection was read-only. No table, column, index, or record was chan
 ## Required before implementing a production task runner
 
 1. Preserve a D1 export/backup before any schema change.
-2. Confirm all remaining table columns and actual `tasks.status` values before using them in writes or state transitions.
+2. Confirm all remaining table columns and actual `tasks.status` values before using them in writes or state transitions. Reconcile the staged Worker's `queued` value with production's `pending` default.
 3. Define explicit task types and permitted actions. A generic natural-language task must not be marked completed unless its work was actually performed.
 4. Add bounded processing, concurrency protection/atomic claiming, retry limits, failure logging, and idempotency before enabling scheduled task consumption.
 5. Secure all data-changing and data-reading API routes with authentication. CORS is not authentication.
