@@ -122,11 +122,11 @@ async function handle(request, env) {
         return json({ error: "Product name and valid price are required" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO products (name,country,category,price,source_url,affiliate_url,status,created_at) VALUES (?,?,?,?,?,?,?,?)")
         .bind(data.name.trim(), String(data.country || "Global").slice(0,80), String(data.category || "General").slice(0,100),
-          Number(data.price), String(data.source_url || "").slice(0,1000), String(data.affiliate_url || "").slice(0,1000), "active", now).run();
+          Number(data.price), String(data.source_url || "").slice(0,1000), String(data.affiliate_url || "").slice(0,1000), "new", now).run();
     } else if (table === "tasks") {
       if (!validText(data.title, 180)) return json({ error: "Task title is required" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO tasks (title,description,status,scheduled_at,created_at) VALUES (?,?,?,?,?)")
-        .bind(data.title.trim(), String(data.description || "").slice(0,2000), "queued", data.scheduled_at || null, now).run();
+        .bind(data.title.trim(), String(data.description || "").slice(0,2000), "pending", data.scheduled_at || null, now).run();
     } else if (table === "research_items") {
       if (!validText(data.title, 180)) return json({ error: "Research title is required" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO research_items (title,country,category,source_url,details,collected_at) VALUES (?,?,?,?,?,?)")
