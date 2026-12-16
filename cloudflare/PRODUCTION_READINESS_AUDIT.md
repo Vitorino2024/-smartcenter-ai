@@ -22,6 +22,16 @@ Read-only queries were executed in the Cloudflare D1 console for the production 
 - The recent history shows `scheduler` rows with successful insert status and a result explicitly stating that the Cron trigger was received and recorded but no external action was executed.
 - The screenshots show hourly records. This confirms trigger logging, not task execution.
 
+- The remaining table definitions were inspected from the D1 console:
+  - `products`: `id`, `name` (NOT NULL), `country`, `category`, `price`, `source_url`, `affiliate_url`, `status` (default `new`), `created_at` (default `CURRENT_TIMESTAMP`).
+  - `research_items`: `id`, `title` (NOT NULL), `country`, `category`, `source_url`, `details`, `collected_at` (default `CURRENT_TIMESTAMP`).
+  - `campaigns`: `id`, `name` (NOT NULL), `channel`, `content`, `status` (default `draft`), `created_at` (default `CURRENT_TIMESTAMP`).
+  - `finance_entries`: `id`, `type` (NOT NULL), `description`, `amount` (NOT NULL, default `0`), `currency` (default `EUR`), `entry_date` (default `CURRENT_TIMESTAMP`).
+  - `app_settings`: `setting_key` (primary key), `setting_value`, `updated_at` (default `CURRENT_TIMESTAMP`).
+  - `agent_runs` and `tasks` are as described above.
+- The read-only query `SELECT status, COUNT(*) FROM tasks GROUP BY status ORDER BY status` returned no rows. At the time of inspection, the production `tasks` table therefore had no task records; no task status values were available to validate.
+- These definitions confirm that production D1 has the core tables for the MVP data model. They do **not** prove that the Worker API, frontend synchronization, product sourcing, affiliate tracking, or revenue generation is implemented or operational.
+
 The schema inspection was read-only. No table, column, index, or record was changed by this audit.
 
 ## Required before implementing a production task runner
