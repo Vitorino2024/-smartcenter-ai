@@ -76,6 +76,6 @@ function importData(ev){const f=ev.target.files&&ev.target.files[0];if(!f)return
 document.querySelectorAll('.tabs .tab').forEach(tab=>tab.addEventListener('click',()=>{document.querySelectorAll('.tabs .tab').forEach(t=>{t.classList.remove('active');t.setAttribute('aria-current','false')});tab.classList.add('active');tab.setAttribute('aria-current','page');el(tab.dataset.target)?.scrollIntoView({behavior:'smooth',block:'start'})}));
 render();
 if(apiToken)syncFromBackend().catch(error=>{backendMessage('Sessão expirada ou API indisponível: '+error.message+'. Entre novamente para sincronizar.');apiToken='';sessionStorage.removeItem('smartcenter_ai_token')});
-fetch(API+'/health').then(r=>r.json()).then(data=>{if(data.status==='online')backendMessage('Worker online. Faça login para sincronizar com o banco D1.');}).catch(()=>{});
+fetch(API+'/health').then(r=>r.json()).then(data=>{if(data.status==='online'&&!apiToken)backendMessage('Worker online. Faça login para sincronizar com o banco D1.');}).catch(()=>{});
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 </script></body></html>
