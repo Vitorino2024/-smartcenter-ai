@@ -60,3 +60,22 @@ The schema inspection was read-only. No table, column, index, or record was chan
 ## Deployment status
 
 Nothing in this branch is deployed. Do not merge or deploy it as a production Worker. It is an audit aid to establish the exact production schema before writing compatible code.
+
+
+## Bootstrap migration compatibility finding — verified 2026-12-16
+
+The file `cloudflare/migrations/0001_initial.sql` on `main` was inspected (blob `a5decf35cc6bb75ff46e569f5dc6263b7cf0aec4`). It is an initial-schema bootstrap, not a migration that reconciles an existing production database.
+
+Differences from the production schema observed in the D1 console:
+
+- `products.status`: bootstrap default is `active`; production default is `new`.
+- `tasks.status`: bootstrap default is `queued`; production default is `pending`.
+- `tasks.executed_at`: present in production, absent from the bootstrap definition.
+- `agent_runs.task` and `agent_runs.result`: nullable in production; declared NOT NULL by the bootstrap.
+- Production index names observed include `idx_finance_date`; the bootstrap instead creates `idx_finance_entry_date`. The bootstrap also does not reproduce all observed production indexes.
+
+Because every table statement uses `CREATE TABLE IF NOT EXISTS`, running this file against existing tables would not update their columns or defaults. It could therefore give a false impression that the live schema had been reconciled. **Do not run this file against production.** It is suitable only as a starting bootstrap for a confirmed empty database, after review.
+
+The `cloudflare/README.md` on `main` contains older staged/deployment wording and should not be treated as evidence of the exact deployed Worker source. Its warning not to run the bootstrap on the existing production database is consistent with this audit; other deployment claims must be re-verified against Cloudflare before action.
+
+This finding is documentation only. No SQL was executed, no production data was changed, and no Worker or Pages deployment was performed.
