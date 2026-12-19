@@ -1,0 +1,230 @@
+/** SmartCenter AI Worker v6 — authenticated D1 API foundation.
+ * Required Cloudflare configuration:
+ *   D1 binding: DB
+ *   Secrets: APP_LOGIN_PASSWORD, APP_AUTH_SECRET (32+ random characters)
+ *   APP_AUTH_SECRET must never be exposed to the browser or committed.
+ * This release deliberately does not call paid AI APIs. AI agents are not yet enabled.
+ */
+const ALLOWED_ORIGIN = "https://vitorino2024.github.io";
+const SESSION_SECONDS = 8 * 60 * 60;
+const TABLES = new Set(["products", "tasks", "research_items", "campaigns", "finance_entries"]);
+const json = (data, status = 200, origin = "") => {
+  const headers = {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "vary": "Origin"
+  };
+  if (origin === ALLOWED_ORIGIN) {
+    headers["access-control-allow-origin"] = ALLOWED_ORIGIN;
+    headers["access-control-allow-methods"] = "GET,POST,OPTIONS";
+    headers["access-control-allow-headers"] = "content-type,authorization";
+    headers["access-control-max-age"] = "86400";
+  }
+  return new Response(JSON.stringify(data), { status, headers });
+};
+const enc = value => new TextEncoder().encode(value);
+const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
+  .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+async function sign(secret, value) {
+  const key = await crypto.subtle.importKey("raw", enc(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64url(await crypto.subtle.sign("HMAC", key, enc(value)));
+}
+async function issueToken(env) {
+  const payload = b64url(enc(JSON.stringify({
+    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS,
+    scope: "dashboard"
+  })));
+  return payload + "." + await sign(env.APP_AUTH_SECRET, payload);
+}
+async function authorized(request, env) {
+  if (!env.APP_AUTH_SECRET || env.APP_AUTH_SECRET.length < 32) return false;
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  const parts = token.split(".");
+  if (parts.length !== 2) return false;
+  const expected = await sign(env.APP_AUTH_SECRET, parts[0]);
+  if (expected.length !== parts[1].length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ parts[1].charCodeAt(i);
+  if (diff !== 0) return false;
+  try {
+    const normalized = parts[0].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(normalized + "=".repeat((4 - normalized.length % 4) % 4)));
+    return payload.scope === "dashboard" && payload.exp > Math.floor(Date.now() / 1000);
+  } catch { return false; }
+}
+const validText = (value, max = 500) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
+const validAmount = value => Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100000000;
+
+
+const MAX_TASKS_PER_RUN = 5;
+async function executeStagingTasks(DB, now = new Date().toISOString()) {
+  const pending = await DB.prepare("SELECT id, title, description FROM tasks WHERE status = 'pending' ORDER BY id ASC LIMIT ?")
+    .bind(MAX_TASKS_PER_RUN).all();
+  const results = [];
+  for (const task of pending.results || []) {
+    const title = String(task.title || "");
+    const kind = title.toUpperCase().startsWith("RELATORIO:") ? "report"
+      : title.toUpperCase().startsWith("AUDITORIA:") ? "audit" : null;
+    if (!kind) {
+      results.push({ id: task.id, status: "pending", reason: "Comando fora da lista permitida; requer revisão." });
+      continue;
+    }
+    const claim = await DB.prepare("UPDATE tasks SET status = 'running' WHERE id = ? AND status = 'pending'")
+      .bind(task.id).run();
+    if (!(claim.meta?.changes > 0)) {
+      results.push({ id: task.id, status: "skipped", reason: "Tarefa já reivindicada por outra execução." });
+      continue;
+    }
+    try {
+      let result;
+      if (kind === "audit") {
+        const [products, tasks, research, campaigns, finance] = await Promise.all([
+          DB.prepare("SELECT COUNT(*) AS n FROM products").first(),
+          DB.prepare("SELECT COUNT(*) AS n FROM tasks").first(),
+          DB.prepare("SELECT COUNT(*) AS n FROM research_items").first(),
+          DB.prepare("SELECT COUNT(*) AS n FROM campaigns").first(),
+          DB.prepare("SELECT COUNT(*) AS n FROM finance_entries").first()
+        ]);
+        result = JSON.stringify({ type: "audit", generated_at: now,
+          counts: { products: products?.n ?? 0, tasks: tasks?.n ?? 0,
+            research_items: research?.n ?? 0, campaigns: campaigns?.n ?? 0,
+            finance_entries: finance?.n ?? 0 } });
+      } else {
+        const [products, research, campaigns, finance] = await Promise.all([
+          DB.prepare("SELECT COUNT(*) AS n FROM products").first(),
+          DB.prepare("SELECT COUNT(*) AS n FROM research_items").first(),
+          DB.prepare("SELECT COUNT(*) AS n FROM campaigns").first(),
+          DB.prepare("SELECT COUNT(*) AS n FROM finance_entries").first()
+        ]);
+        result = JSON.stringify({ type: "report", generated_at: now,
+          summary: { products: products?.n ?? 0, research_items: research?.n ?? 0,
+            campaigns: campaigns?.n ?? 0, finance_entries: finance?.n ?? 0 },
+          note: "Relatório operacional baseado somente nos registros existentes no D1; não representa vendas ou tendências externas." });
+      }
+      await DB.prepare("UPDATE tasks SET status = 'completed', executed_at = ? WHERE id = ? AND status = 'running'")
+        .bind(now, task.id).run();
+      await DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) VALUES (?,?,?,?,?,?,?)")
+        .bind(kind === "audit" ? "auditor" : "reporter", title, "completed", result, now, now, now).run();
+      results.push({ id: task.id, status: "completed" });
+    } catch (error) {
+      const message = String(error?.message || "Erro interno").slice(0, 300);
+      await DB.prepare("UPDATE tasks SET status = 'failed' WHERE id = ? AND status = 'running'").bind(task.id).run();
+      await DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) VALUES (?,?,?,?,?,?,?)")
+        .bind(kind, title, "failed", message, now, now, now).run();
+      results.push({ id: task.id, status: "failed", reason: message });
+    }
+  }
+  return results;
+}
+
+async function handle(request, env) {
+  const origin = request.headers.get("Origin") || "";
+  if (origin && origin !== ALLOWED_ORIGIN) return json({ error: "Origin not allowed" }, 403);
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
+    "access-control-allow-origin": ALLOWED_ORIGIN,
+    "access-control-allow-methods": "GET,POST,OPTIONS",
+    "access-control-allow-headers": "content-type,authorization",
+    "access-control-max-age": "86400",
+    "vary": "Origin"
+  }});
+  const path = new URL(request.url).pathname;
+  if (path === "/health" && request.method === "GET") {
+    try {
+      await env.DB.prepare("SELECT 1").first();
+      return json({
+        system: "SmartCenter AI", version: "staging-1.0", status: "online", environment: "testing",
+        database: "online",
+        authConfigured: Boolean(env.APP_LOGIN_PASSWORD && env.APP_AUTH_SECRET && env.APP_AUTH_SECRET.length >= 32),
+        aiMode: "disabled-no-paid-api"
+      }, 200, origin);
+    } catch {
+      return json({ system: "SmartCenter AI", version: "staging-1.0", status: "degraded", environment: "testing", database: "offline" }, 503, origin);
+    }
+  }
+  if (path === "/api/login" && request.method === "POST") {
+    if (!env.APP_LOGIN_PASSWORD || !env.APP_AUTH_SECRET || env.APP_AUTH_SECRET.length < 32)
+      return json({ error: "Authentication is not configured" }, 503, origin);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400, origin); }
+    if (typeof body.password !== "string" || body.password.length > 200 || body.password !== env.APP_LOGIN_PASSWORD)
+      return json({ error: "Invalid credentials" }, 401, origin);
+    return json({ token: await issueToken(env), expiresIn: SESSION_SECONDS }, 200, origin);
+  }
+  if (path.startsWith("/api/") && !(await authorized(request, env)))
+    return json({ error: "Authentication required" }, 401, origin);
+
+  if (path === "/api/status" && request.method === "GET") {
+    const counts = {};
+    for (const table of [...TABLES, "agent_runs"]) {
+      const row = await env.DB.prepare(`SELECT COUNT(*) AS count FROM ${table}`).first();
+      counts[table] = row?.count ?? 0;
+    }
+    return json({ status: "online", counts }, 200, origin);
+  }
+  if (path === "/api/data" && request.method === "GET") {
+    const data = {};
+    for (const table of TABLES) {
+      const rows = await env.DB.prepare(`SELECT * FROM ${table} ORDER BY id DESC LIMIT 200`).all();
+      data[table] = rows.results || [];
+    }
+    return json(data, 200, origin);
+  }
+  if (path === "/api/records" && request.method === "POST") {
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400, origin); }
+    const table = body.table;
+    if (!TABLES.has(table)) return json({ error: "Unsupported table" }, 400, origin);
+    const data = body.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) return json({ error: "Invalid record" }, 400, origin);
+    const now = new Date().toISOString();
+    let result;
+    if (table === "products") {
+      if (!validText(data.name, 180) || !validAmount(data.price))
+        return json({ error: "Product name and valid price are required" }, 400, origin);
+      result = await env.DB.prepare("INSERT INTO products (name,country,category,price,source_url,affiliate_url,status,created_at) VALUES (?,?,?,?,?,?,?,?)")
+        .bind(data.name.trim(), String(data.country || "Global").slice(0,80), String(data.category || "General").slice(0,100),
+          Number(data.price), String(data.source_url || "").slice(0,1000), String(data.affiliate_url || "").slice(0,1000), "new", now).run();
+    } else if (table === "tasks") {
+      if (!validText(data.title, 180)) return json({ error: "Task title is required" }, 400, origin);
+      result = await env.DB.prepare("INSERT INTO tasks (title,description,status,scheduled_at,created_at) VALUES (?,?,?,?,?)")
+        .bind(data.title.trim(), String(data.description || "").slice(0,2000), "pending", data.scheduled_at || null, now).run();
+    } else if (table === "research_items") {
+      if (!validText(data.title, 180)) return json({ error: "Research title is required" }, 400, origin);
+      result = await env.DB.prepare("INSERT INTO research_items (title,country,category,source_url,details,collected_at) VALUES (?,?,?,?,?,?)")
+        .bind(data.title.trim(), String(data.country || "Global").slice(0,80), String(data.category || "General").slice(0,100),
+          String(data.source_url || "").slice(0,1000), String(data.details || "").slice(0,4000), now).run();
+    } else if (table === "campaigns") {
+      if (!validText(data.name, 180)) return json({ error: "Campaign name is required" }, 400, origin);
+      result = await env.DB.prepare("INSERT INTO campaigns (name,channel,content,status,created_at) VALUES (?,?,?,?,?)")
+        .bind(data.name.trim(), String(data.channel || "draft").slice(0,80), String(data.content || "").slice(0,4000), "draft", now).run();
+    } else {
+      if (!validText(data.type, 40) || !validAmount(data.amount))
+        return json({ error: "Finance type and valid amount are required" }, 400, origin);
+      result = await env.DB.prepare("INSERT INTO finance_entries (type,description,amount,currency,entry_date) VALUES (?,?,?,?,?)")
+        .bind(data.type.slice(0,40), String(data.description || "").slice(0,300), Number(data.amount),
+          String(data.currency || "EUR").slice(0,3), String(data.entry_date || now.slice(0,10))).run();
+    }
+    return json({ ok: true, id: result.meta?.last_row_id ?? null }, 201, origin);
+  }
+  return json({ error: "Not found", routes: ["/health", "POST /api/login", "GET /api/status", "GET /api/data", "POST /api/records"] }, 404, origin);
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await handle(request, env);
+    } catch {
+      return json({ error: "Internal server error" }, 500, request.headers.get("Origin") || "");
+    }
+  },
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil((async () => {
+      const now = new Date(controller.scheduledTime || Date.now()).toISOString();
+      const results = await executeStagingTasks(env.DB, now);
+      await env.DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) VALUES (?,?,?,?,?,?,?)")
+        .bind("scheduler", "Ciclo de tarefas de homologação", "completed",
+          JSON.stringify({ processed: results.length, results }), now, new Date().toISOString(), new Date().toISOString()).run();
+    })());
+  }
+};
