@@ -9,18 +9,19 @@ body{font:16px system-ui,sans-serif;max-width:560px;margin:32px auto;padding:0 1
 h1{font-size:24px}label{display:block;margin:18px 0 6px}
 input,button{box-sizing:border-box;width:100%;padding:14px;border:1px solid #bbb;border-radius:10px;font:inherit}
 button{margin-top:14px;background:#1d4ed8;color:white;border:0;font-weight:600}
+button:disabled{opacity:.55}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f4f6;padding:14px;border-radius:10px}
 small{color:#555}
 </style>
 </head>
 <body>
 <h1>SmartCenter AI — teste de homologação</h1>
-<p>Esta página testa somente o Worker <code>smartcenter-ai-staging</code> e faz uma consulta de status somente leitura.</p>
+<p>Esta página testa somente o Worker <code>smartcenter-ai-staging</code>. O teste completo faz login, lê o banco e grava uma tarefa identificada como TESTE SMARTCENTER no banco de homologação.</p>
 <label for="password">Senha de homologação</label>
 <input id="password" type="password" autocomplete="off" placeholder="Digite a senha APP_LOGIN_PASSWORD">
-<button id="test">Testar login e conexão</button>
+<button id="test">Testar login, leitura e gravação</button>
 <pre id="result">Aguardando teste…</pre>
-<small>A senha não é salva nesta página. Não compartilhe capturas que mostrem dados sensíveis.</small>
+<small>A senha não é salva. A tarefa de teste ficará no banco de homologação; nenhuma informação de produção será alterada.</small>
 <script>
 const endpoint = "https://smartcenter-ai-staging.vitorinovig.workers.dev";
 const result = document.getElementById("result");
@@ -29,7 +30,7 @@ document.getElementById("test").addEventListener("click", async () => {
   if (!password) { result.textContent = "Digite a senha de homologação."; return; }
   const button = document.getElementById("test");
   button.disabled = true;
-  result.textContent = "Testando autenticação…";
+  result.textContent = "1/3 — Testando autenticação…";
   try {
     const login = await fetch(endpoint + "/api/login", {
       method: "POST",
@@ -41,16 +42,33 @@ document.getElementById("test").addEventListener("click", async () => {
       result.textContent = "Falha no login (HTTP " + login.status + "): " + (loginData.error || "resposta inesperada");
       return;
     }
-    result.textContent = "Login aprovado. Verificando banco…";
-    const status = await fetch(endpoint + "/api/status", {
-      headers: {"Authorization":"Bearer " + loginData.token}
-    });
-    const statusData = await status.json();
-    if (!status.ok) {
-      result.textContent = "Login aprovado, mas consulta ao banco falhou (HTTP " + status.status + "): " + (statusData.error || "erro");
+    const headers = {"Authorization":"Bearer " + loginData.token};
+    result.textContent = "2/3 — Login aprovado. Verificando leitura do banco…";
+    const beforeResponse = await fetch(endpoint + "/api/status", {headers});
+    const before = await beforeResponse.json();
+    if (!beforeResponse.ok) {
+      result.textContent = "Login aprovado, mas leitura falhou (HTTP " + beforeResponse.status + "): " + (before.error || "erro");
       return;
     }
-    result.textContent = "SUCESSO: login aprovado e banco acessível.\n\nContagens das tabelas:\n" + JSON.stringify(statusData.counts, null, 2);
+    result.textContent = "3/3 — Leitura aprovada. Gravando tarefa de teste…";
+    const marker = "TESTE SMARTCENTER " + new Date().toISOString();
+    const writeResponse = await fetch(endpoint + "/api/records", {
+      method: "POST",
+      headers: {...headers, "Content-Type":"application/json"},
+      body: JSON.stringify({table:"tasks", data:{title:marker, description:"Registro técnico de validação do banco de homologação."}})
+    });
+    const writeData = await writeResponse.json();
+    if (!writeResponse.ok || !writeData.ok) {
+      result.textContent = "Login e leitura aprovados, mas gravação falhou (HTTP " + writeResponse.status + "): " + (writeData.error || "erro");
+      return;
+    }
+    const afterResponse = await fetch(endpoint + "/api/status", {headers});
+    const after = await afterResponse.json();
+    if (!afterResponse.ok) {
+      result.textContent = "Gravação confirmada (ID " + writeData.id + "), mas a verificação final falhou.";
+      return;
+    }
+    result.textContent = "SUCESSO: login, leitura e gravação aprovados.\n\nTarefa de teste criada — ID: " + writeData.id + "\nContagem antes: " + before.counts.tasks + "\nContagem depois: " + after.counts.tasks + "\n\nDemais tabelas:\n" + JSON.stringify(after.counts, null, 2);
     document.getElementById("password").value = "";
   } catch (error) {
     result.textContent = "Não foi possível concluir o teste: " + error.message;
