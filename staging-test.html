@@ -1,81 +1,73 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SmartCenter AI — teste de homologação</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SmartCenter AI — bateria de testes D1</title>
 <style>
-body{font:16px system-ui,sans-serif;max-width:560px;margin:32px auto;padding:0 18px;color:#18212b}
-h1{font-size:24px}label{display:block;margin:18px 0 6px}
+body{font:16px system-ui,sans-serif;max-width:620px;margin:28px auto;padding:0 18px;color:#18212b}
+h1{font-size:25px}p{line-height:1.5;color:#465363}label{display:block;margin:18px 0 6px}
 input,button{box-sizing:border-box;width:100%;padding:14px;border:1px solid #bbb;border-radius:10px;font:inherit}
-button{margin-top:14px;background:#1d4ed8;color:white;border:0;font-weight:600}
+button{margin-top:14px;background:#1d4ed8;color:white;border:0;font-weight:650}
 button:disabled{opacity:.55}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f4f6;padding:14px;border-radius:10px}
-small{color:#555}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f4f6;padding:14px;border-radius:10px;line-height:1.45}
+small{color:#555;line-height:1.5}
 </style>
 </head>
 <body>
-<h1>SmartCenter AI — teste de homologação</h1>
-<p>Esta página testa somente o Worker <code>smartcenter-ai-staging</code>. O teste completo faz login, lê o banco e grava uma tarefa identificada como TESTE SMARTCENTER no banco de homologação.</p>
+<h1>SmartCenter AI — bateria de testes D1</h1>
+<p>Este teste usa exclusivamente o Worker smartcenter-ai-staging e o banco smartcenter-staging-db. Valida autenticação, leitura, gravação de produto, tarefa e movimento financeiro, e depois confirma os registros por leitura.</p>
 <label for="password">Senha de homologação</label>
-<input id="password" type="password" autocomplete="off" placeholder="Digite a senha APP_LOGIN_PASSWORD">
-<button id="test">Testar login, leitura e gravação</button>
-<pre id="result">Aguardando teste…</pre>
-<small>A senha não é salva. A tarefa de teste ficará no banco de homologação; nenhuma informação de produção será alterada.</small>
+<input id="password" type="password" autocomplete="off" placeholder="Senha APP_LOGIN_PASSWORD">
+<button id="test">Executar bateria de testes</button>
+<pre id="result">Aguardando execução…</pre>
+<small>Serão criados três registros fictícios no banco de homologação. Não apaga nem altera dados de produção. A senha não é armazenada nesta página.</small>
 <script>
-const endpoint = "https://smartcenter-ai-staging.vitorinovig.workers.dev";
-const result = document.getElementById("result");
-document.getElementById("test").addEventListener("click", async () => {
-  const password = document.getElementById("password").value;
-  if (!password) { result.textContent = "Digite a senha de homologação."; return; }
-  const button = document.getElementById("test");
-  button.disabled = true;
-  result.textContent = "1/3 — Testando autenticação…";
-  try {
-    const login = await fetch(endpoint + "/api/login", {
-      method: "POST",
-      headers: {"Content-Type":"application/json"},
-      body: JSON.stringify({password})
-    });
-    const loginData = await login.json();
-    if (!login.ok || !loginData.token) {
-      result.textContent = "Falha no login (HTTP " + login.status + "): " + (loginData.error || "resposta inesperada");
-      return;
-    }
-    const headers = {"Authorization":"Bearer " + loginData.token};
-    result.textContent = "2/3 — Login aprovado. Verificando leitura do banco…";
-    const beforeResponse = await fetch(endpoint + "/api/status", {headers});
-    const before = await beforeResponse.json();
-    if (!beforeResponse.ok) {
-      result.textContent = "Login aprovado, mas leitura falhou (HTTP " + beforeResponse.status + "): " + (before.error || "erro");
-      return;
-    }
-    result.textContent = "3/3 — Leitura aprovada. Gravando tarefa de teste…";
-    const marker = "TESTE SMARTCENTER " + new Date().toISOString();
-    const writeResponse = await fetch(endpoint + "/api/records", {
-      method: "POST",
-      headers: {...headers, "Content-Type":"application/json"},
-      body: JSON.stringify({table:"tasks", data:{title:marker, description:"Registro técnico de validação do banco de homologação."}})
-    });
-    const writeData = await writeResponse.json();
-    if (!writeResponse.ok || !writeData.ok) {
-      result.textContent = "Login e leitura aprovados, mas gravação falhou (HTTP " + writeResponse.status + "): " + (writeData.error || "erro");
-      return;
-    }
-    const afterResponse = await fetch(endpoint + "/api/status", {headers});
-    const after = await afterResponse.json();
-    if (!afterResponse.ok) {
-      result.textContent = "Gravação confirmada (ID " + writeData.id + "), mas a verificação final falhou.";
-      return;
-    }
-    result.textContent = "SUCESSO: login, leitura e gravação aprovados.\n\nTarefa de teste criada — ID: " + writeData.id + "\nContagem antes: " + before.counts.tasks + "\nContagem depois: " + after.counts.tasks + "\n\nDemais tabelas:\n" + JSON.stringify(after.counts, null, 2);
-    document.getElementById("password").value = "";
-  } catch (error) {
-    result.textContent = "Não foi possível concluir o teste: " + error.message;
-  } finally {
-    button.disabled = false;
+const endpoint="https://smartcenter-ai-staging.vitorinovig.workers.dev";
+const el=id=>document.getElementById(id);
+const result=el("result");
+async function jsonFetch(url,options){const response=await fetch(url,options);const data=await response.json().catch(()=>({error:"Resposta inválida"}));return {response,data};}
+el("test").addEventListener("click",async()=>{
+ const password=el("password").value;
+ if(!password){result.textContent="Digite a senha de homologação.";return;}
+ const button=el("test");button.disabled=true;
+ const stamp=new Date().toISOString();
+ const marker="SC-TEST-"+stamp;
+ try{
+  result.textContent="1/5 — Autenticando…";
+  const login=await jsonFetch(endpoint+"/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password})});
+  if(!login.response.ok||!login.data.token)throw Error("Login recusado (HTTP "+login.response.status+"): "+(login.data.error||"erro"));
+  const headers={"Authorization":"Bearer "+login.data.token,"Content-Type":"application/json"};
+  result.textContent="2/5 — Conferindo leitura e contagens…";
+  const initial=await jsonFetch(endpoint+"/api/status",{headers});
+  if(!initial.response.ok)throw Error("Leitura inicial falhou: "+(initial.data.error||initial.response.status));
+  const tests=[
+   {table:"products",data:{name:marker+" produto",price:9.99,country:"Italy",category:"QA",source_url:"",affiliate_url:""}},
+   {table:"tasks",data:{title:marker+" tarefa",description:"Teste automatizado de homologação."}},
+   {table:"finance_entries",data:{type:"test",amount:0.01,description:marker+" movimento de teste",currency:"EUR"}}
+  ];
+  const created=[];
+  for(let i=0;i<tests.length;i++){
+   result.textContent=(3)+"/5 — Gravando teste "+(i+1)+" de 3 ("+tests[i].table+")…";
+   const write=await jsonFetch(endpoint+"/api/records",{method:"POST",headers,body:JSON.stringify(tests[i])});
+   if(!write.response.ok||!write.data.ok)throw Error("Falha ao gravar "+tests[i].table+": "+(write.data.error||write.response.status));
+   created.push({table:tests[i].table,id:write.data.id});
   }
+  result.textContent="4/5 — Lendo registros para confirmar persistência…";
+  const read=await jsonFetch(endpoint+"/api/data",{headers});
+  if(!read.response.ok)throw Error("Leitura final falhou: "+(read.data.error||read.response.status));
+  const checks=[
+   ["products",(read.data.products||[]).some(x=>x.name===marker+" produto")],
+   ["tasks",(read.data.tasks||[]).some(x=>x.title===marker+" tarefa")],
+   ["finance_entries",(read.data.finance_entries||[]).some(x=>x.description===marker+" movimento de teste")]
+  ];
+  const failed=checks.filter(x=>!x[1]).map(x=>x[0]);
+  if(failed.length)throw Error("Registros não encontrados após gravar: "+failed.join(", "));
+  const final=await jsonFetch(endpoint+"/api/status",{headers});
+  if(!final.response.ok)throw Error("Contagem final falhou.");
+  result.textContent="5/5 — TODOS OS TESTES APROVADOS.\n\nAutenticação: OK\nLeitura inicial: OK\nGravação products: OK (ID "+created[0].id+")\nGravação tasks: OK (ID "+created[1].id+")\nGravação finance_entries: OK (ID "+created[2].id+")\nLeitura de confirmação: OK\n\nContagens finais:\n"+JSON.stringify(final.data.counts,null,2)+"\n\nMarcador: "+marker;
+  el("password").value="";
+ }catch(error){result.textContent="TESTE INTERROMPIDO: "+error.message+"\n\nOs registros já gravados antes de uma falha podem permanecer no banco de homologação. Nenhum dado de produção foi alterado."}
+ finally{button.disabled=false;}
 });
 </script>
-</body>
-</html>
+</body></html>
