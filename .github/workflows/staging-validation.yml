@@ -24,3 +24,5 @@ jobs:
           node-version: 22
       - name: Validate staging panel
         run: node scripts/validate-staging.mjs
+      - name: Check staging task executor syntax
+        run: node --check --input-type=module < cloudflare/task-executor.js
