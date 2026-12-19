@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SmartCenter AI — testes D1 v2</title>
+<style>body{font:16px system-ui,sans-serif;max-width:620px;margin:28px auto;padding:0 18px;color:#18212b}h1{font-size:25px}p{line-height:1.5;color:#465363}label{display:block;margin:18px 0 6px}input,button{box-sizing:border-box;width:100%;padding:14px;border:1px solid #bbb;border-radius:10px;font:inherit}button{margin-top:14px;background:#1d4ed8;color:white;border:0;font-weight:650}button:disabled{opacity:.55}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f4f6;padding:14px;border-radius:10px;line-height:1.45}small{color:#555;line-height:1.5}</style></head>
+<body><h1>SmartCenter AI — bateria de testes D1 v2</h1>
+<p>Usa exclusivamente smartcenter-ai-staging e smartcenter-staging-db. Valida autenticação, leitura, gravação de produto, tarefa e movimento financeiro e confirma os registros por leitura.</p>
+<label for="password">Senha de homologação</label><input id="password" type="password" autocomplete="off" placeholder="Senha APP_LOGIN_PASSWORD">
+<button id="test">Executar bateria de testes</button><pre id="result">Aguardando execução…</pre>
+<small>Serão criados três registros fictícios no banco de homologação. Não apaga nem altera dados de produção. A senha não é armazenada nesta página.</small>
+<script>
+const endpoint="https://smartcenter-ai-staging.vitorinovig.workers.dev",el=id=>document.getElementById(id),result=el("result");
+async function req(url,options){const response=await fetch(url,options),data=await response.json().catch(()=>({error:"Resposta inválida"}));return{response,data}}
+el("test").addEventListener("click",async()=>{
+ const password=el("password").value;if(!password){result.textContent="Digite a senha de homologação.";return}
+ const button=el("test");button.disabled=true;const marker="SC-TEST-"+new Date().toISOString();
+ try{
+  result.textContent="1/5 — Autenticando…";
+  const login=await req(endpoint+"/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password})});
+  if(!login.response.ok||!login.data.token)throw Error("Login recusado (HTTP "+login.response.status+"): "+(login.data.error||"erro"));
+  const headers={"Authorization":"Bearer "+login.data.token,"Content-Type":"application/json"};
+  result.textContent="2/5 — Conferindo leitura e contagens…";
+  const initial=await req(endpoint+"/api/status",{headers});if(!initial.response.ok)throw Error("Leitura inicial falhou: "+(initial.data.error||initial.response.status));
+  const tests=[
+   {table:"products",data:{name:marker+" produto",price:9.99,country:"Italy",category:"QA",source_url:"",affiliate_url:""}},
+   {table:"tasks",data:{title:marker+" tarefa",description:"Teste de homologação."}},
+   {table:"finance_entries",data:{type:"test",amount:0.01,description:marker+" movimento de teste",currency:"EUR"}}
+  ],created=[];
+  for(let i=0;i<tests.length;i++){
+   result.textContent="3/5 — Gravando "+(i+1)+" de 3 ("+tests[i].table+")…";
+   const write=await req(endpoint+"/api/records",{method:"POST",headers,body:JSON.stringify(tests[i])});
+   if(!write.response.ok||!write.data.ok)throw Error("Falha ao gravar "+tests[i].table+": "+(write.data.error||write.response.status));
+   created.push({table:tests[i].table,id:write.data.id});
+  }
+  result.textContent="4/5 — Confirmando persistência por leitura…";
+  const read=await req(endpoint+"/api/data",{headers});if(!read.response.ok)throw Error("Leitura final falhou: "+(read.data.error||read.response.status));
+  const checks=[["products",(read.data.products||[]).some(x=>x.name===marker+" produto")],["tasks",(read.data.tasks||[]).some(x=>x.title===marker+" tarefa")],["finance_entries",(read.data.finance_entries||[]).some(x=>x.description===marker+" movimento de teste")]];
+  const failed=checks.filter(x=>!x[1]).map(x=>x[0]);if(failed.length)throw Error("Não encontrados após gravação: "+failed.join(", "));
+  const final=await req(endpoint+"/api/status",{headers});if(!final.response.ok)throw Error("Contagem final falhou.");
+  result.textContent="5/5 — TODOS OS TESTES APROVADOS.\n\nAutenticação: OK\nLeitura: OK\nProduto: OK (ID "+created[0].id+")\nTarefa: OK (ID "+created[1].id+")\nMovimento financeiro: OK (ID "+created[2].id+")\nLeitura de confirmação: OK\n\nContagens finais:\n"+JSON.stringify(final.data.counts,null,2)+"\n\nMarcador: "+marker;
+  el("password").value="";
+ }catch(error){result.textContent="TESTE INTERROMPIDO: "+error.message+"\n\nRegistros já gravados antes de uma falha podem permanecer no banco de homologação. Nenhum dado de produção foi alterado."}
+ finally{button.disabled=false}
+});
+</script></body></html>
