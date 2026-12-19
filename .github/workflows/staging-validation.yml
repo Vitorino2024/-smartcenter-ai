@@ -7,6 +7,7 @@ on:
       - "scripts/validate-staging.mjs"
       - "scripts/test-task-executor.mjs"
       - "cloudflare/task-executor.js"
+      - "cloudflare/staging-worker-v7.js"
       - ".github/workflows/staging-validation.yml"
   pull_request:
     paths:
@@ -28,5 +29,7 @@ jobs:
         run: node scripts/validate-staging.mjs
       - name: Check staging task executor syntax
         run: node --check --input-type=module < cloudflare/task-executor.js
+      - name: Check integrated staging Worker syntax
+        run: node --check --input-type=module < cloudflare/staging-worker-v7.js
       - name: Test staging task executor behavior
         run: node --experimental-default-type=module scripts/test-task-executor.mjs
