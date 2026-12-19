@@ -1,0 +1,74 @@
+import { strict as assert } from "node:assert";
+import { executeStagingTasks } from "../cloudflare/task-executor.js";
+
+class FakeDB {
+  constructor(tasks = []) {
+    this.tasks = tasks.map(t => ({ status: "pending", ...t }));
+    this.runs = [];
+    this.counts = { products: 2, research_items: 3, campaigns: 1, finance_entries: 4 };
+  }
+  prepare(sql) {
+    const db = this;
+    let values = [];
+    return {
+      bind(...args) { values = args; return this; },
+      async all() {
+        if (sql.includes("SELECT id, title, description FROM tasks")) {
+          return { results: db.tasks.filter(t => t.status === "pending").sort((a,b) => a.id-b.id).slice(0, values[0]) };
+        }
+        throw new Error("Consulta all não reconhecida: " + sql);
+      },
+      async first() {
+        const table = sql.match(/FROM (products|tasks|research_items|campaigns|finance_entries)/)?.[1];
+        if (!table) throw new Error("Consulta first não reconhecida: " + sql);
+        return { n: table === "tasks" ? db.tasks.length : (db.counts[table] ?? 0) };
+      },
+      async run() {
+        if (sql.startsWith("UPDATE tasks SET status = 'running'")) {
+          const t = db.tasks.find(x => x.id === values[0]);
+          if (!t || t.status !== "pending") return { meta: { changes: 0 } };
+          t.status = "running"; return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("UPDATE tasks SET status = 'completed'")) {
+          const t = db.tasks.find(x => x.id === values[1]);
+          if (t && t.status === "running") { t.status = "completed"; t.executed_at = values[0]; }
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("UPDATE tasks SET status = 'failed'")) {
+          const t = db.tasks.find(x => x.id === values[0]);
+          if (t && t.status === "running") t.status = "failed";
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith("INSERT INTO agent_runs")) {
+          db.runs.push({ agent_name: values[0], task: values[1], status: values[2], result: values[3] });
+          return { meta: { changes: 1 } };
+        }
+        throw new Error("Comando run não reconhecido: " + sql);
+      }
+    };
+  }
+}
+
+const db = new FakeDB([
+  { id: 1, title: "AUDITORIA: conferir cadastros", description: "" },
+  { id: 2, title: "RELATORIO: resumo operacional", description: "" },
+  { id: 3, title: "Publicar campanha no Instagram", description: "" }
+]);
+const out = await executeStagingTasks(db, "2026-12-20T12:00:00.000Z");
+assert.equal(out.find(x => x.id === 1).status, "completed");
+assert.equal(out.find(x => x.id === 2).status, "completed");
+assert.equal(out.find(x => x.id === 3).status, "pending");
+assert.equal(db.tasks.find(x => x.id === 3).status, "pending");
+assert.equal(db.runs.length, 2);
+assert.equal(JSON.parse(db.runs[0].result).type, "audit");
+assert.equal(JSON.parse(db.runs[1].result).type, "report");
+console.log("PASS: auditoria e relatório executados; comando não permitido permaneceu pendente.");
+
+const concurrent = new FakeDB([{ id: 4, title: "AUDITORIA: concorrência", description: "" }]);
+const [a, b] = await Promise.all([
+  executeStagingTasks(concurrent, "2026-12-20T12:00:00.000Z"),
+  executeStagingTasks(concurrent, "2026-12-20T12:00:00.000Z")
+]);
+assert.equal(concurrent.runs.length, 1);
+assert.equal([...a, ...b].filter(x => x.status === "completed").length, 1);
+console.log("PASS: duas execuções concorrentes não duplicaram a tarefa.");
