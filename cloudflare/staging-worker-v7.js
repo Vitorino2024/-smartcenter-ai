@@ -133,13 +133,13 @@ async function handle(request, env) {
     try {
       await env.DB.prepare("SELECT 1").first();
       return json({
-        system: "SmartCenter AI", version: "staging-1.0", status: "online", environment: "testing",
+        system: "SmartCenter AI", version: "staging-2.0-executor", status: "online", environment: "testing",
         database: "online",
         authConfigured: Boolean(env.APP_LOGIN_PASSWORD && env.APP_AUTH_SECRET && env.APP_AUTH_SECRET.length >= 32),
         aiMode: "disabled-no-paid-api"
       }, 200, origin);
     } catch {
-      return json({ system: "SmartCenter AI", version: "staging-1.0", status: "degraded", environment: "testing", database: "offline" }, 503, origin);
+      return json({ system: "SmartCenter AI", version: "staging-2.0-executor", status: "degraded", environment: "testing", database: "offline" }, 503, origin);
     }
   }
   if (path === "/api/login" && request.method === "POST") {
