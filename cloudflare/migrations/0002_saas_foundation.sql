@@ -48,6 +48,32 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
   last_seen_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS email_verification_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_rate_limits (
+  identifier_hash TEXT PRIMARY KEY,
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  window_started_at TEXT NOT NULL,
+  blocked_until TEXT,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS subscription_plans (
   plan_code TEXT PRIMARY KEY,
   display_name TEXT NOT NULL,
@@ -129,6 +155,8 @@ ALTER TABLE agent_runs ADD COLUMN tenant_id TEXT REFERENCES workspaces(id);
 CREATE INDEX IF NOT EXISTS idx_memberships_user ON workspace_memberships(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_memberships_workspace ON workspace_memberships(workspace_id, status);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_expiry ON auth_sessions(user_id, expires_at);
+CREATE INDEX IF NOT EXISTS idx_email_verify_user_expiry ON email_verification_tokens(user_id, expires_at);
+CREATE INDEX IF NOT EXISTS idx_password_reset_user_expiry ON password_reset_tokens(user_id, expires_at);
 CREATE INDEX IF NOT EXISTS idx_subscriptions_workspace ON workspace_subscriptions(workspace_id, status);
 CREATE INDEX IF NOT EXISTS idx_usage_workspace_created ON usage_events(workspace_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_workspace_created ON audit_events(workspace_id, created_at);
