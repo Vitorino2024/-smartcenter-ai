@@ -38,5 +38,22 @@ try:
 except sqlite3.IntegrityError:
     pass
 
+required_tables = {
+    "workspaces", "users", "workspace_memberships", "auth_sessions",
+    "email_verification_tokens", "password_reset_tokens", "auth_rate_limits",
+    "subscription_plans", "workspace_subscriptions", "billing_webhook_events",
+    "usage_events", "audit_events",
+}
+actual_tables = {
+    row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+}
+assert required_tables.issubset(actual_tables), required_tables - actual_tables
+
+db.execute(
+    "INSERT INTO email_verification_tokens(id,user_id,token_hash,expires_at,created_at) VALUES ('verify1','u1','hash1','later','now')"
+)
+db.execute(
+    "INSERT INTO password_reset_tokens(id,user_id,token_hash,expires_at,created_at) VALUES ('reset1','u1','hash2','later','now')"
+)
 assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 print("PASS: SaaS migration, EUR plans, legacy isolation, tenant inserts, constraints and foreign keys.")
