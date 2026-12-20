@@ -1,18 +1,24 @@
 name: SmartCenter staging validation
 on:
   push:
-    branches: [main]
+    branches: [main, saas-foundation-plan]
     paths:
       - "staging-panel.html"
       - "scripts/validate-staging.mjs"
       - "scripts/test-task-executor.mjs"
       - "cloudflare/task-executor.js"
       - "cloudflare/staging-worker-v7.js"
+      - "cloudflare/migrations/0001_initial.sql"
+      - "cloudflare/migrations/0002_saas_foundation.sql"
+      - "scripts/test-saas-migration.py"
       - ".github/workflows/staging-validation.yml"
   pull_request:
     paths:
       - "staging-panel.html"
       - "scripts/validate-staging.mjs"
+      - "cloudflare/migrations/0001_initial.sql"
+      - "cloudflare/migrations/0002_saas_foundation.sql"
+      - "scripts/test-saas-migration.py"
       - ".github/workflows/staging-validation.yml"
   workflow_dispatch:
 permissions:
@@ -25,6 +31,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Set up Python for SQLite migration tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test SaaS database migration in isolated SQLite
+        run: python scripts/test-saas-migration.py
       - name: Validate staging panel
         run: node scripts/validate-staging.mjs
       - name: Check staging task executor syntax
