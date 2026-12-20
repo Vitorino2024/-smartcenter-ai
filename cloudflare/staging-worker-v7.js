@@ -58,9 +58,11 @@ const validAmount = value => Number.isFinite(Number(value)) && Number(value) >= 
 
 
 const MAX_TASKS_PER_RUN = 5;
-async function executeStagingTasks(DB, now = new Date().toISOString()) {
-  const pending = await DB.prepare("SELECT id, title, description FROM tasks WHERE status = 'pending' ORDER BY id ASC LIMIT ?")
-    .bind(MAX_TASKS_PER_RUN).all();
+async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskId = null) {
+  const pending = onlyTaskId === null
+    ? await DB.prepare("SELECT id, title, description FROM tasks WHERE status = 'pending' ORDER BY id ASC LIMIT ?")
+        .bind(MAX_TASKS_PER_RUN).all()
+    : await DB.prepare("SELECT id, title, description FROM tasks WHERE id = ? AND status = 'pending'").bind(onlyTaskId).all();
   const results = [];
   for (const task of pending.results || []) {
     const title = String(task.title || "");
@@ -133,7 +135,7 @@ async function handle(request, env) {
     try {
       await env.DB.prepare("SELECT 1").first();
       return json({
-        system: "SmartCenter AI", version: "staging-2.0-executor", status: "online", environment: "testing",
+        system: "SmartCenter AI", version: "staging-2.1-one-shot", status: "online", environment: "testing",
         database: "online",
         authConfigured: Boolean(env.APP_LOGIN_PASSWORD && env.APP_AUTH_SECRET && env.APP_AUTH_SECRET.length >= 32),
         aiMode: "disabled-no-paid-api"
@@ -154,6 +156,14 @@ async function handle(request, env) {
   if (path.startsWith("/api/") && !(await authorized(request, env)))
     return json({ error: "Authentication required" }, 401, origin);
 
+  if (path === "/api/run-audit-once" && request.method === "POST") {
+    const task = await env.DB.prepare("SELECT id FROM tasks WHERE status = 'pending' AND upper(title) LIKE 'AUDITORIA:%' ORDER BY id ASC LIMIT 1").first();
+    if (!task) return json({ ok: false, message: "Nenhuma tarefa AUDITORIA pendente encontrada." }, 404, origin);
+    const now = new Date().toISOString();
+    const results = await executeStagingTasks(env.DB, now, task.id);
+    const result = results[0] || { id: task.id, status: "not_processed" };
+    return json({ ok: result.status === "completed", task: result }, result.status === "completed" ? 200 : 409, origin);
+  }
   if (path === "/api/status" && request.method === "GET") {
     const counts = {};
     for (const table of [...TABLES, "agent_runs"]) {
