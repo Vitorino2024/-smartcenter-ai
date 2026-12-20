@@ -97,14 +97,22 @@ function render(){if(el('commandLog'))el('commandLog').textContent=db.tasks.leng
 async function verifyAuditResult(){
  if(!apiToken){el('commandLog').textContent='Conecte-se ao banco de homologação antes de verificar.';return}
  const buttons=document.querySelectorAll('#commands button');buttons.forEach(b=>b.disabled=true);
- el('commandLog').textContent='Consultando os contadores diretamente no banco D1...';
+ el('commandLog').textContent='A verificar o D1. Aguarde até 20 segundos...';
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),20000);
  try{
-  const result=await api('/api/status');
-  const n=result.counts||{};
-  el('commandLog').textContent='D1 confirmado: '+(n.products??0)+' produtos; '+(n.tasks??0)+' tarefas; '+(n.research_items??0)+' pesquisas; '+(n.campaigns??0)+' campanhas; '+(n.finance_entries??0)+' movimentos financeiros; '+(n.agent_runs??0)+' execuções registadas em agent_runs.';
-  await syncFromBackend();
- }catch(error){el('commandLog').textContent='Não foi possível verificar o D1: '+error.message}
- finally{buttons.forEach(b=>b.disabled=false)}
+  const response=await fetch(API+'/api/status',{method:'GET',headers:{'content-type':'application/json',authorization:'Bearer '+apiToken},cache:'no-store',signal:controller.signal});
+  const raw=await response.text();
+  let result;
+  try{result=JSON.parse(raw)}catch{throw new Error('Resposta não JSON (HTTP '+response.status+'): '+raw.slice(0,180))}
+  if(!response.ok)throw new Error('HTTP '+response.status+': '+(result.error||raw.slice(0,180)));
+  if(!result.counts||typeof result.counts!=='object')throw new Error('O servidor respondeu, mas não enviou os contadores esperados.');
+  const n=result.counts;
+  el('commandLog').textContent='VERIFICAÇÃO D1 CONCLUÍDA — produtos: '+(n.products??'n/d')+'; tarefas: '+(n.tasks??'n/d')+'; pesquisas: '+(n.research_items??'n/d')+'; campanhas: '+(n.campaigns??'n/d')+'; movimentos financeiros: '+(n.finance_entries??'n/d')+'; execuções agent_runs: '+(n.agent_runs??'n/d')+'. Nenhum registo foi alterado.';
+ }catch(error){
+  const detail=error.name==='AbortError'?'Tempo esgotado após 20 segundos.':(error.message||'erro desconhecido');
+  el('commandLog').textContent='FALHA NA VERIFICAÇÃO D1 — '+detail+' Confirme a ligação e tente novamente. Nenhum registo foi alterado.';
+ }finally{clearTimeout(timeout);buttons.forEach(b=>b.disabled=false)}
 }
 async function runAuditOnce(){
  if(!apiToken){el('commandLog').textContent='Conecte-se ao banco de homologação antes de executar.';return}
