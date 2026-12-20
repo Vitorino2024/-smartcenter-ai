@@ -8,6 +8,8 @@ on:
       - "scripts/test-task-executor.mjs"
       - "cloudflare/task-executor.js"
       - "cloudflare/staging-worker-v7.js"
+      - "cloudflare/email-service.js"
+      - "scripts/test-email-service.mjs"
       - "cloudflare/migrations/0001_initial.sql"
       - "cloudflare/migrations/0002_saas_foundation.sql"
       - "scripts/test-saas-migration.py"
