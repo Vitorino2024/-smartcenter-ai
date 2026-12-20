@@ -37,6 +37,8 @@ jobs:
           python-version: "3.12"
       - name: Test SaaS database migration in isolated SQLite
         run: python scripts/test-saas-migration.py
+      - name: Test transactional email adapter
+        run: node --experimental-default-type=module scripts/test-email-service.mjs
       - name: Validate staging panel
         run: node scripts/validate-staging.mjs
       - name: Check staging task executor syntax
