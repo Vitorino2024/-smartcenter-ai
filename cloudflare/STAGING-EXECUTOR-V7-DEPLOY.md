@@ -19,7 +19,7 @@
 2. Substitua o conteúdo pelo arquivo `cloudflare/staging-worker-v7.js` deste repositório.
 3. Salve e faça Deploy **somente no Worker de homologação**.
 4. Abra `https://smartcenter-ai-staging.vitorinovig.workers.dev/health`.
-5. Confirme `environment: testing`, `database: online` e `authConfigured: true`.
+5. Confirme `version: staging-2.2-observability`, `environment: testing`, `database: online` e `authConfigured: true`.
 
 ## Teste antes de criar Cron
 1. Abra o painel: `https://vitorino2024.github.io/-smartcenter-ai/staging-panel.html`.
@@ -32,6 +32,9 @@
 
 ## Agendamento
 Somente depois de os testes acima passarem, configure um Cron conservador, por exemplo `*/15 * * * *` (a cada 15 minutos), no Worker de homologação. O executor limita cada ciclo a cinco tarefas. Não configure este Cron no Worker de produção.
+
+## Histórico de execuções (v2.2)
+A rota autenticada `GET /api/agent-runs?limit=10` devolve as últimas execuções, com limite máximo de 20 linhas. Ela é somente de leitura e é usada pelo botão **Ver últimas execuções** no painel. A rota exige o token obtido no login; não exponha secrets nem remova a autenticação.
 
 ## Limites conhecidos
 Este é um executor determinístico inicial, não um agente de IA autônomo. Relatórios e auditorias contam apenas registos existentes no D1. A pesquisa de tendências Amazon/Google, geração de links oficiais, criação de campanhas com dados externos e publicação social continuam desligadas e dependem de integrações e permissões próprias.
