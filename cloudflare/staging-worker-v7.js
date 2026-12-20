@@ -1,9 +1,9 @@
-/** SmartCenter AI Worker v6 — authenticated D1 API foundation.
+/** SmartCenter AI Worker v7 — authenticated D1 API + deterministic staging task executor.
  * Required Cloudflare configuration:
  *   D1 binding: DB
  *   Secrets: APP_LOGIN_PASSWORD, APP_AUTH_SECRET (32+ random characters)
  *   APP_AUTH_SECRET must never be exposed to the browser or committed.
- * This release deliberately does not call paid AI APIs. AI agents are not yet enabled.
+ * Scheduled execution is limited to deterministic RELATORIO:/AUDITORIA: tasks; no paid AI APIs, external publishing, messaging, or financial actions.
  */
 const ALLOWED_ORIGIN = "https://vitorino2024.github.io";
 const SESSION_SECONDS = 8 * 60 * 60;
