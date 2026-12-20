@@ -135,13 +135,13 @@ async function handle(request, env) {
     try {
       await env.DB.prepare("SELECT 1").first();
       return json({
-        system: "SmartCenter AI", version: "staging-2.1-one-shot", status: "online", environment: "testing",
+        system: "SmartCenter AI", version: "staging-2.2-observability", status: "online", environment: "testing",
         database: "online",
         authConfigured: Boolean(env.APP_LOGIN_PASSWORD && env.APP_AUTH_SECRET && env.APP_AUTH_SECRET.length >= 32),
         aiMode: "disabled-no-paid-api"
       }, 200, origin);
     } catch {
-      return json({ system: "SmartCenter AI", version: "staging-2.0-executor", status: "degraded", environment: "testing", database: "offline" }, 503, origin);
+      return json({ system: "SmartCenter AI", version: "staging-2.2-observability", status: "degraded", environment: "testing", database: "offline" }, 503, origin);
     }
   }
   if (path === "/api/login" && request.method === "POST") {
@@ -163,6 +163,23 @@ async function handle(request, env) {
     const results = await executeStagingTasks(env.DB, now, task.id);
     const result = results[0] || { id: task.id, status: "not_processed" };
     return json({ ok: result.status === "completed", task: result }, result.status === "completed" ? 200 : 409, origin);
+  }
+  if (path === "/api/agent-runs" && request.method === "GET") {
+    const requested = Number(new URL(request.url).searchParams.get("limit") || 10);
+    const limit = Number.isFinite(requested) ? Math.min(20, Math.max(1, Math.floor(requested))) : 10;
+    const rows = await env.DB.prepare(
+      "SELECT id, agent_name, task, status, result, started_at, finished_at, created_at FROM agent_runs ORDER BY id DESC LIMIT ?"
+    ).bind(limit).all();
+    return json({ runs: (rows.results || []).map(row => ({
+      id: row.id,
+      agent_name: String(row.agent_name || "").slice(0, 80),
+      task: String(row.task || "").slice(0, 180),
+      status: String(row.status || "").slice(0, 30),
+      result: String(row.result || "").slice(0, 2000),
+      started_at: row.started_at || null,
+      finished_at: row.finished_at || null,
+      created_at: row.created_at || null
+    })) }, 200, origin);
   }
   if (path === "/api/status" && request.method === "GET") {
     const counts = {};
@@ -217,7 +234,7 @@ async function handle(request, env) {
     }
     return json({ ok: true, id: result.meta?.last_row_id ?? null }, 201, origin);
   }
-  return json({ error: "Not found", routes: ["/health", "POST /api/login", "GET /api/status", "GET /api/data", "POST /api/records"] }, 404, origin);
+  return json({ error: "Not found", routes: ["/health", "POST /api/login", "GET /api/status", "GET /api/agent-runs", "GET /api/data", "POST /api/records"] }, 404, origin);
 }
 
 export default {
