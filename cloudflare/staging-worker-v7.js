@@ -56,12 +56,12 @@ async function authorized(request, env) {
 const validText = (value, max = 500) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
 const validAmount = value => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100000000;
 const validCurrency = value => typeof value === "string" && /^[A-Z]{3}$/.test(value);
-const validDate = value => typeof value === "string" && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && (() => {
+const validDate = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && (() => {
   const d = new Date(value + "T00:00:00.000Z");
   return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
 })();
 const validOptionalUrl = value => value === undefined || value === null || value === "" ||
-  (typeof value === "string" && value.length <= 1000 && /^https:\\/\\/[^\\s]+$/i.test(value));
+  (typeof value === "string" && value.length <= 1000 && /^https:\/\/[^\s]+$/i.test(value));
 
 
 const LOGIN_WINDOW_SECONDS = 15 * 60;
