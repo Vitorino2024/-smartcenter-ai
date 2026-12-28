@@ -67,3 +67,10 @@ CREATE INDEX IF NOT EXISTS idx_products_country ON products(country);
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_finance_date ON finance_entries(entry_date);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_created_at ON agent_runs(created_at);
+
+-- Persistent login throttling; stores only a keyed hash of the client IP, not the raw address.
+CREATE TABLE IF NOT EXISTS login_attempts (
+  ip_hash TEXT PRIMARY KEY,
+  window_started_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
