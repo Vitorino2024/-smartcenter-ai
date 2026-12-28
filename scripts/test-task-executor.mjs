@@ -47,6 +47,20 @@ class FakeDB {
       }
     };
   }
+  async batch(statements) {
+    // Simulate D1 atomicity: stage all changes and commit only if every statement succeeds.
+    const snapshotTasks = structuredClone(this.tasks);
+    const snapshotRuns = structuredClone(this.runs);
+    try {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
+    } catch (error) {
+      this.tasks = snapshotTasks;
+      this.runs = snapshotRuns;
+      throw error;
+    }
+  }
 }
 
 const db = new FakeDB([
@@ -72,3 +86,19 @@ const [a, b] = await Promise.all([
 assert.equal(concurrent.runs.length, 1);
 assert.equal([...a, ...b].filter(x => x.status === "completed").length, 1);
 console.log("PASS: duas execuções concorrentes não duplicaram a tarefa.");
+
+const failingLog = new FakeDB([{ id: 5, title: "AUDITORIA: falha no histórico", description: "" }]);
+const originalPrepare = failingLog.prepare.bind(failingLog);
+failingLog.prepare = sql => {
+  const statement = originalPrepare(sql);
+  if (sql.startsWith("INSERT INTO agent_runs") && sql.includes("'completed'") === false) {
+    const originalRun = statement.run;
+    statement.run = async () => { throw new Error("Falha simulada ao gravar histórico"); };
+  }
+  return statement;
+};
+const failed = await executeStagingTasks(failingLog, "2026-12-20T12:00:00.000Z");
+assert.equal(failed[0].status, "failed");
+assert.equal(failingLog.tasks[0].status, "failed");
+assert.equal(failingLog.runs.some(run => run.status === "completed"), false);
+console.log("PASS: falha ao gravar histórico não deixa tarefa marcada como concluída.");
