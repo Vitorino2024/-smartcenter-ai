@@ -91,10 +91,15 @@ const failingLog = new FakeDB([{ id: 5, title: "AUDITORIA: falha no histórico",
 const originalPrepare = failingLog.prepare.bind(failingLog);
 failingLog.prepare = sql => {
   const statement = originalPrepare(sql);
-  if (sql.startsWith("INSERT INTO agent_runs") && sql.includes("'completed'") === false) {
-    const originalRun = statement.run;
-    statement.run = async () => { throw new Error("Falha simulada ao gravar histórico"); };
-  }
+  const originalBind = statement.bind;
+  let bound = [];
+  statement.bind = (...args) => { bound = args; originalBind(...args); return statement; };
+  const originalRun = statement.run;
+  statement.run = async () => {
+    if (sql.startsWith("INSERT INTO agent_runs") && bound[2] === "completed")
+      throw new Error("Falha simulada ao gravar histórico");
+    return originalRun();
+  };
   return statement;
 };
 const failed = await executeStagingTasks(failingLog, "2026-12-20T12:00:00.000Z");
