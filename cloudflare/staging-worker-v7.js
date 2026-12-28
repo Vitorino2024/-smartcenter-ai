@@ -92,7 +92,7 @@ const TASK_LEASE_MS = 5 * 60 * 1000;
 const MAX_TASK_ATTEMPTS = 3;
 async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskId = null) {
   const pending = onlyTaskId === null
-    ? await DB.prepare("SELECT id, title, description FROM tasks WHERE attempt_count < ? AND (status = 'pending' OR (status = 'running' AND lease_expires_at <= ?)) ORDER BY id ASC LIMIT ?")
+    ? await DB.prepare("SELECT id, title, description FROM tasks WHERE attempt_count < ? AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?))) ORDER BY id ASC LIMIT ?")
         .bind(MAX_TASK_ATTEMPTS, now, MAX_TASKS_PER_RUN).all()
     : await DB.prepare("SELECT id, title, description FROM tasks WHERE id = ? AND status = 'pending'").bind(onlyTaskId).all();
   const results = [];
@@ -104,7 +104,7 @@ async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskI
       results.push({ id: task.id, status: "pending", reason: "Comando fora da lista permitida; requer revisão." });
       continue;
     }
-    const claim = await DB.prepare("UPDATE tasks SET status = 'running', attempt_count = attempt_count + 1, lease_expires_at = ? WHERE id = ? AND attempt_count < ? AND (status = 'pending' OR (status = 'running' AND lease_expires_at <= ?))")
+    const claim = await DB.prepare("UPDATE tasks SET status = 'running', attempt_count = attempt_count + 1, lease_expires_at = ? WHERE id = ? AND attempt_count < ? AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))")
       .bind(new Date(Date.parse(now) + TASK_LEASE_MS).toISOString(), task.id, MAX_TASK_ATTEMPTS, now).run();
     if (!(claim.meta?.changes > 0)) {
       results.push({ id: task.id, status: "skipped", reason: "Tarefa já reivindicada por outra execução." });
