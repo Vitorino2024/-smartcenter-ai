@@ -58,6 +58,7 @@ jobs:
               "finance_entries": {"id", "type", "description", "amount", "currency", "entry_date"},
               "agent_runs": {"id", "agent_name", "task", "status", "result", "started_at", "finished_at", "created_at"},
               "app_settings": {"setting_key", "setting_value", "updated_at"},
+              "login_attempts": {"ip_hash", "window_started_at", "attempts"},
           }
           for table, expected in required.items():
               actual = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
