@@ -54,7 +54,14 @@ async function authorized(request, env) {
   } catch { return false; }
 }
 const validText = (value, max = 500) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
-const validAmount = value => Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100000000;
+const validAmount = value => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100000000;
+const validCurrency = value => typeof value === "string" && /^[A-Z]{3}$/.test(value);
+const validDate = value => typeof value === "string" && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && (() => {
+  const d = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
+})();
+const validOptionalUrl = value => value === undefined || value === null || value === "" ||
+  (typeof value === "string" && value.length <= 1000 && /^https:\\/\\/[^\\s]+$/i.test(value));
 
 
 const MAX_TASKS_PER_RUN = 5;
@@ -211,17 +218,17 @@ async function handle(request, env) {
     const now = new Date().toISOString();
     let result;
     if (table === "products") {
-      if (!validText(data.name, 180) || !validAmount(data.price))
+      if (!validText(data.name, 180) || !validAmount(data.price) || !validOptionalUrl(data.source_url) || !validOptionalUrl(data.affiliate_url))
         return json({ error: "Product name and valid price are required" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO products (name,country,category,price,source_url,affiliate_url,status,created_at) VALUES (?,?,?,?,?,?,?,?)")
         .bind(data.name.trim(), String(data.country || "Global").slice(0,80), String(data.category || "General").slice(0,100),
           Number(data.price), String(data.source_url || "").slice(0,1000), String(data.affiliate_url || "").slice(0,1000), "new", now).run();
     } else if (table === "tasks") {
-      if (!validText(data.title, 180)) return json({ error: "Task title is required" }, 400, origin);
+      if (!validText(data.title, 180) || (data.scheduled_at != null && (typeof data.scheduled_at !== "string" || !Number.isFinite(Date.parse(data.scheduled_at))))) return json({ error: "Task title or scheduled date is invalid" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO tasks (title,description,status,scheduled_at,created_at) VALUES (?,?,?,?,?)")
         .bind(data.title.trim(), String(data.description || "").slice(0,2000), "pending", data.scheduled_at || null, now).run();
     } else if (table === "research_items") {
-      if (!validText(data.title, 180)) return json({ error: "Research title is required" }, 400, origin);
+      if (!validText(data.title, 180) || !validOptionalUrl(data.source_url)) return json({ error: "Research title or source URL is invalid" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO research_items (title,country,category,source_url,details,collected_at) VALUES (?,?,?,?,?,?)")
         .bind(data.title.trim(), String(data.country || "Global").slice(0,80), String(data.category || "General").slice(0,100),
           String(data.source_url || "").slice(0,1000), String(data.details || "").slice(0,4000), now).run();
@@ -230,11 +237,11 @@ async function handle(request, env) {
       result = await env.DB.prepare("INSERT INTO campaigns (name,channel,content,status,created_at) VALUES (?,?,?,?,?)")
         .bind(data.name.trim(), String(data.channel || "draft").slice(0,80), String(data.content || "").slice(0,4000), "draft", now).run();
     } else {
-      if (!validText(data.type, 40) || !validAmount(data.amount))
+      if (!validText(data.type, 40) || !validAmount(data.amount) || !validCurrency(data.currency || "EUR") || (data.entry_date != null && !validDate(data.entry_date)))
         return json({ error: "Finance type and valid amount are required" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO finance_entries (type,description,amount,currency,entry_date) VALUES (?,?,?,?,?)")
         .bind(data.type.slice(0,40), String(data.description || "").slice(0,300), Number(data.amount),
-          String(data.currency || "EUR").slice(0,3), String(data.entry_date || now.slice(0,10))).run();
+          data.currency || "EUR", data.entry_date || now.slice(0,10)).run();
     }
     return json({ ok: true, id: result.meta?.last_row_id ?? null }, 201, origin);
   }
