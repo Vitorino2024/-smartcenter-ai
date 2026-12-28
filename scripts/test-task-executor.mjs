@@ -3,7 +3,7 @@ import { executeStagingTasks } from "../cloudflare/task-executor.js";
 
 class FakeDB {
   constructor(tasks = []) {
-    this.tasks = tasks.map(t => ({ status: "pending", ...t }));
+    this.tasks = tasks.map(t => ({ status: "pending", attempt_count: 0, lease_expires_at: null, ...t }));
     this.runs = [];
     this.counts = { products: 2, research_items: 3, campaigns: 1, finance_entries: 4 };
   }
@@ -14,7 +14,7 @@ class FakeDB {
       bind(...args) { values = args; return this; },
       async all() {
         if (sql.includes("SELECT id, title, description FROM tasks")) {
-          return { results: db.tasks.filter(t => t.status === "pending").sort((a,b) => a.id-b.id).slice(0, values[0]) };
+          return { results: db.tasks.filter(t => t.attempt_count < values[0] && (t.status === "pending" || (t.status === "running" && t.lease_expires_at <= values[1]))).sort((a,b) => a.id-b.id).slice(0, values[2]) };
         }
         throw new Error("Consulta all não reconhecida: " + sql);
       },
@@ -25,18 +25,18 @@ class FakeDB {
       },
       async run() {
         if (sql.startsWith("UPDATE tasks SET status = 'running'")) {
-          const t = db.tasks.find(x => x.id === values[0]);
-          if (!t || t.status !== "pending") return { meta: { changes: 0 } };
-          t.status = "running"; return { meta: { changes: 1 } };
+          const t = db.tasks.find(x => x.id === values[1]);
+          if (!t || t.attempt_count >= values[2] || !(t.status === "pending" || (t.status === "running" && t.lease_expires_at <= values[3]))) return { meta: { changes: 0 } };
+          t.status = "running"; t.attempt_count += 1; t.lease_expires_at = values[0]; return { meta: { changes: 1 } };
         }
         if (sql.startsWith("UPDATE tasks SET status = 'completed'")) {
           const t = db.tasks.find(x => x.id === values[1]);
-          if (t && t.status === "running") { t.status = "completed"; t.executed_at = values[0]; }
+          if (t && t.status === "running") { t.status = "completed"; t.executed_at = values[0]; t.lease_expires_at = null; }
           return { meta: { changes: 1 } };
         }
         if (sql.startsWith("UPDATE tasks SET status = 'failed'")) {
           const t = db.tasks.find(x => x.id === values[0]);
-          if (t && t.status === "running") t.status = "failed";
+          if (t && t.status === "running") { t.status = "failed"; t.lease_expires_at = null; }
           return { meta: { changes: 1 } };
         }
         if (sql.startsWith("INSERT INTO agent_runs")) {
@@ -107,3 +107,16 @@ assert.equal(failed[0].status, "failed");
 assert.equal(failingLog.tasks[0].status, "failed");
 assert.equal(failingLog.runs.some(run => run.status === "completed"), false);
 console.log("PASS: falha ao gravar histórico não deixa tarefa marcada como concluída.");
+
+const recovered = new FakeDB([{ id: 6, title: "AUDITORIA: recuperar tarefa", status: "running", attempt_count: 1, lease_expires_at: "2026-12-20T11:59:00.000Z" }]);
+const recoveredOut = await executeStagingTasks(recovered, "2026-12-20T12:00:00.000Z");
+assert.equal(recoveredOut[0].status, "completed");
+assert.equal(recovered.tasks[0].attempt_count, 2);
+assert.equal(recovered.tasks[0].lease_expires_at, null);
+console.log("PASS: tarefa com lease expirado foi recuperada sem duplicar histórico.");
+
+const exhausted = new FakeDB([{ id: 7, title: "AUDITORIA: limite atingido", status: "running", attempt_count: 3, lease_expires_at: "2026-12-20T11:00:00.000Z" }]);
+const exhaustedOut = await executeStagingTasks(exhausted, "2026-12-20T12:00:00.000Z");
+assert.equal(exhaustedOut.length, 0);
+assert.equal(exhausted.tasks[0].status, "running");
+console.log("PASS: tarefa que atingiu o limite de tentativas não é repetida automaticamente.");
