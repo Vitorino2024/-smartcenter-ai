@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   scheduled_at TEXT,
   executed_at TEXT,
   lease_expires_at TEXT,
+  lease_token TEXT,
   attempt_count INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
