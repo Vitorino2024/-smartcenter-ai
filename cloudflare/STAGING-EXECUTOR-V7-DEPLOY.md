@@ -11,7 +11,7 @@
 1. Confirme que está no Worker **smartcenter-ai-staging**; nunca selecione `smartcenter-ai-engine`.
 2. Confirme que o binding D1 chamado `DB` aponta para **smartcenter-staging-db**.
 3. Faça backup/export do D1 de homologação antes de qualquer alteração de schema.
-4. A tabela `login_attempts` da migração é necessária para o limite persistente de tentativas de login (5 tentativas por janela de 15 minutos); a API guarda somente hash SHA-256 do IP, não o IP bruto.
+4. A tabela `login_attempts` da migração é necessária para o limite persistente de tentativas de login (5 tentativas por janela de 15 minutos); a API guarda somente hash SHA-256 do IP, não o IP bruto. A tabela `tasks` também precisa de `lease_expires_at` e `attempt_count` para recuperação segura.
 5. Inspecione as tabelas e colunas existentes no D1 de homologação por consultas somente de leitura. O executor v7 exige, no mínimo, as tabelas `products`, `tasks`, `research_items`, `campaigns`, `finance_entries` e `agent_runs`; a tabela `tasks` precisa conter `executed_at`.
 6. **Somente se o banco de homologação estiver vazio**, aplique `cloudflare/migrations/staging/0001_staging_schema.sql`. Se já houver tabelas, não execute a migração: `CREATE TABLE IF NOT EXISTS` não corrige colunas ausentes nem altera defaults existentes. Faça uma migração corretiva separada após comparar o schema.
 7. Confirme os secrets de homologação `APP_LOGIN_PASSWORD` e `APP_AUTH_SECRET`; não os copie para o código nem os envie no chat.
