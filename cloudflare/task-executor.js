@@ -7,11 +7,13 @@
  * Unknown tasks are left pending for manual review.
  */
 const MAX_TASKS_PER_RUN = 5;
+const TASK_LEASE_MS = 5 * 60 * 1000;
+const MAX_TASK_ATTEMPTS = 3;
 
 export async function executeStagingTasks(DB, now = new Date().toISOString()) {
   const pending = await DB.prepare(
-    "SELECT id, title, description FROM tasks WHERE status = 'pending' ORDER BY id ASC LIMIT ?"
-  ).bind(MAX_TASKS_PER_RUN).all();
+    "SELECT id, title, description FROM tasks WHERE attempt_count < ? AND (status = 'pending' OR (status = 'running' AND lease_expires_at <= ?)) ORDER BY id ASC LIMIT ?"
+  ).bind(MAX_TASK_ATTEMPTS, now, MAX_TASKS_PER_RUN).all();
 
   const results = [];
   for (const task of pending.results || []) {
@@ -29,8 +31,8 @@ export async function executeStagingTasks(DB, now = new Date().toISOString()) {
 
     // Atomic claim: only one concurrent Cron invocation can claim a pending task.
     const claim = await DB.prepare(
-      "UPDATE tasks SET status = 'running' WHERE id = ? AND status = 'pending'"
-    ).bind(task.id).run();
+      "UPDATE tasks SET status = 'running', attempt_count = attempt_count + 1, lease_expires_at = ? WHERE id = ? AND attempt_count < ? AND (status = 'pending' OR (status = 'running' AND lease_expires_at <= ?))"
+    ).bind(new Date(Date.parse(now) + TASK_LEASE_MS).toISOString(), task.id, MAX_TASK_ATTEMPTS, now).run();
     if (!(claim.meta?.changes > 0)) {
       results.push({ id: task.id, status: "skipped", reason: "Tarefa já reivindicada por outra execução." });
       continue;
@@ -73,7 +75,7 @@ export async function executeStagingTasks(DB, now = new Date().toISOString()) {
           "INSERT INTO agent_runs (agent_name, task, status, result, started_at, finished_at, created_at) VALUES (?,?,?,?,?,?,?)"
         ).bind(kind === "audit" ? "auditor" : "reporter", title, "completed", result, now, now, now),
         DB.prepare(
-          "UPDATE tasks SET status = 'completed', executed_at = ? WHERE id = ? AND status = 'running'"
+          "UPDATE tasks SET status = 'completed', executed_at = ?, lease_expires_at = NULL WHERE id = ? AND status = 'running'"
         ).bind(now, task.id)
       ]);
       if (!(finalized?.[1]?.meta?.changes > 0)) throw new Error("Não foi possível confirmar a conclusão da tarefa.");
@@ -81,7 +83,7 @@ export async function executeStagingTasks(DB, now = new Date().toISOString()) {
     } catch (error) {
       const message = String(error?.message || "Erro interno").slice(0, 300);
       await DB.prepare(
-        "UPDATE tasks SET status = 'failed' WHERE id = ? AND status = 'running'"
+        "UPDATE tasks SET status = 'failed', lease_expires_at = NULL WHERE id = ? AND status = 'running'"
       ).bind(task.id).run();
       await DB.prepare(
         "INSERT INTO agent_runs (agent_name, task, status, result, started_at, finished_at, created_at) VALUES (?,?,?,?,?,?,?)"
