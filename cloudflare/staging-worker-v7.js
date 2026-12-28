@@ -64,6 +64,29 @@ const validOptionalUrl = value => value === undefined || value === null || value
   (typeof value === "string" && value.length <= 1000 && /^https:\\/\\/[^\\s]+$/i.test(value));
 
 
+const LOGIN_WINDOW_SECONDS = 15 * 60;
+const LOGIN_MAX_ATTEMPTS = 5;
+async function consumeLoginAttempt(DB, request, nowSeconds = Math.floor(Date.now() / 1000)) {
+  const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+  const digest = await crypto.subtle.digest("SHA-256", enc(clientIp));
+  const ipHash = b64url(digest);
+  const row = await DB.prepare(`
+    INSERT INTO login_attempts (ip_hash, window_started_at, attempts)
+    VALUES (?, ?, 1)
+    ON CONFLICT(ip_hash) DO UPDATE SET
+      attempts = CASE
+        WHEN login_attempts.window_started_at <= excluded.window_started_at - ? THEN 1
+        ELSE login_attempts.attempts + 1
+      END,
+      window_started_at = CASE
+        WHEN login_attempts.window_started_at <= excluded.window_started_at - ? THEN excluded.window_started_at
+        ELSE login_attempts.window_started_at
+      END
+    RETURNING attempts
+  `).bind(ipHash, nowSeconds, LOGIN_WINDOW_SECONDS, LOGIN_WINDOW_SECONDS).first();
+  return { ipHash, allowed: Number(row?.attempts || 0) <= LOGIN_MAX_ATTEMPTS };
+}
+
 const MAX_TASKS_PER_RUN = 5;
 async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskId = null) {
   const pending = onlyTaskId === null
@@ -160,8 +183,13 @@ async function handle(request, env) {
       return json({ error: "Authentication is not configured" }, 503, origin);
     let body;
     try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400, origin); }
-    if (typeof body.password !== "string" || body.password.length > 200 || body.password !== env.APP_LOGIN_PASSWORD)
+    if (typeof body.password !== "string" || body.password.length > 200)
       return json({ error: "Invalid credentials" }, 401, origin);
+    const attempt = await consumeLoginAttempt(env.DB, request);
+    if (!attempt.allowed) return json({ error: "Too many login attempts. Try again in 15 minutes." }, 429, origin);
+    if (body.password !== env.APP_LOGIN_PASSWORD)
+      return json({ error: "Invalid credentials" }, 401, origin);
+    await env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash = ?").bind(attempt.ipHash).run();
     return json({ token: await issueToken(env), expiresIn: SESSION_SECONDS }, 200, origin);
   }
   if (path.startsWith("/api/") && !(await authorized(request, env)))
