@@ -104,10 +104,14 @@ async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskI
             campaigns: campaigns?.n ?? 0, finance_entries: finance?.n ?? 0 },
           note: "Relatório operacional baseado somente nos registros existentes no D1; não representa vendas ou tendências externas." });
       }
-      await DB.prepare("UPDATE tasks SET status = 'completed', executed_at = ? WHERE id = ? AND status = 'running'")
-        .bind(now, task.id).run();
-      await DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) VALUES (?,?,?,?,?,?,?)")
-        .bind(kind === "audit" ? "auditor" : "reporter", title, "completed", result, now, now, now).run();
+      // D1 batch is transactional: if the run log insert fails, the task is not marked completed.
+      const finalized = await DB.batch([
+        DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) VALUES (?,?,?,?,?,?,?)")
+          .bind(kind === "audit" ? "auditor" : "reporter", title, "completed", result, now, now, now),
+        DB.prepare("UPDATE tasks SET status = 'completed', executed_at = ? WHERE id = ? AND status = 'running'")
+          .bind(now, task.id)
+      ]);
+      if (!(finalized?.[1]?.meta?.changes > 0)) throw new Error("Não foi possível confirmar a conclusão da tarefa.");
       results.push({ id: task.id, status: "completed" });
     } catch (error) {
       const message = String(error?.message || "Erro interno").slice(0, 300);
