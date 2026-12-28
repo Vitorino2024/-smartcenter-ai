@@ -12,7 +12,7 @@ const MAX_TASK_ATTEMPTS = 3;
 
 export async function executeStagingTasks(DB, now = new Date().toISOString()) {
   const pending = await DB.prepare(
-    "SELECT id, title, description FROM tasks WHERE attempt_count < ? AND (status = 'pending' OR (status = 'running' AND lease_expires_at <= ?)) ORDER BY id ASC LIMIT ?"
+    "SELECT id, title, description FROM tasks WHERE attempt_count < ? AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?))) ORDER BY id ASC LIMIT ?"
   ).bind(MAX_TASK_ATTEMPTS, now, MAX_TASKS_PER_RUN).all();
 
   const results = [];
@@ -31,7 +31,7 @@ export async function executeStagingTasks(DB, now = new Date().toISOString()) {
 
     // Atomic claim: only one concurrent Cron invocation can claim a pending task.
     const claim = await DB.prepare(
-      "UPDATE tasks SET status = 'running', attempt_count = attempt_count + 1, lease_expires_at = ? WHERE id = ? AND attempt_count < ? AND (status = 'pending' OR (status = 'running' AND lease_expires_at <= ?))"
+      "UPDATE tasks SET status = 'running', attempt_count = attempt_count + 1, lease_expires_at = ? WHERE id = ? AND attempt_count < ? AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))"
     ).bind(new Date(Date.parse(now) + TASK_LEASE_MS).toISOString(), task.id, MAX_TASK_ATTEMPTS, now).run();
     if (!(claim.meta?.changes > 0)) {
       results.push({ id: task.id, status: "skipped", reason: "Tarefa já reivindicada por outra execução." });
