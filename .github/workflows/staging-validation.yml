@@ -52,7 +52,7 @@ jobs:
 
           required = {
               "products": {"id", "name", "country", "category", "price", "source_url", "affiliate_url", "status", "created_at"},
-              "tasks": {"id", "title", "description", "status", "scheduled_at", "executed_at", "created_at"},
+              "tasks": {"id", "title", "description", "status", "scheduled_at", "executed_at", "lease_expires_at", "attempt_count", "created_at"},
               "research_items": {"id", "title", "country", "category", "source_url", "details", "collected_at"},
               "campaigns": {"id", "name", "channel", "content", "status", "created_at"},
               "finance_entries": {"id", "type", "description", "amount", "currency", "entry_date"},
