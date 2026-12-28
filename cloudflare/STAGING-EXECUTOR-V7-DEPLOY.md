@@ -8,16 +8,19 @@
 - Não pesquisa na internet, não chama IA paga, não publica, não envia mensagens e não movimenta dinheiro.
 
 ## Antes de publicar
-1. Confirme que está no Worker **smartcenter-ai-staging**.
+1. Confirme que está no Worker **smartcenter-ai-staging**; nunca selecione `smartcenter-ai-engine`.
 2. Confirme que o binding D1 chamado `DB` aponta para **smartcenter-staging-db**.
-3. Confirme os secrets de homologação `APP_LOGIN_PASSWORD` e `APP_AUTH_SECRET`; não os copie para o código nem os envie no chat.
-4. Confirme que a migração `cloudflare/migrations/staging/0001_staging_schema.sql` já foi executada nesse banco.
-5. Faça backup/export do D1 de homologação.
+3. Faça backup/export do D1 de homologação antes de qualquer alteração de schema.
+4. A tabela `login_attempts` da migração é necessária para o limite persistente de tentativas de login (5 tentativas por janela de 15 minutos); a API guarda somente hash SHA-256 do IP, não o IP bruto.
+5. Inspecione as tabelas e colunas existentes no D1 de homologação por consultas somente de leitura. O executor v7 exige, no mínimo, as tabelas `products`, `tasks`, `research_items`, `campaigns`, `finance_entries` e `agent_runs`; a tabela `tasks` precisa conter `executed_at`.
+6. **Somente se o banco de homologação estiver vazio**, aplique `cloudflare/migrations/staging/0001_staging_schema.sql`. Se já houver tabelas, não execute a migração: `CREATE TABLE IF NOT EXISTS` não corrige colunas ausentes nem altera defaults existentes. Faça uma migração corretiva separada após comparar o schema.
+7. Confirme os secrets de homologação `APP_LOGIN_PASSWORD` e `APP_AUTH_SECRET`; não os copie para o código nem os envie no chat.
+8. Não use a migração de staging no banco de produção `smartcenter-db`.
 
 ## Publicação manual no Cloudflare
 1. Abra Workers & Pages → `smartcenter-ai-staging` → Edit code.
 2. Substitua o conteúdo pelo arquivo `cloudflare/staging-worker-v7.js` deste repositório.
-3. Salve e faça Deploy **somente no Worker de homologação**.
+3. Salve e faça Deploy **somente no Worker de homologação**, depois de validar o schema e o backup.
 4. Abra `https://smartcenter-ai-staging.vitorinovig.workers.dev/health`.
 5. Confirme `version: staging-2.2-observability`, `environment: testing`, `database: online` e `authConfigured: true`.
 

@@ -8,11 +8,18 @@ on:
       - "scripts/test-task-executor.mjs"
       - "cloudflare/task-executor.js"
       - "cloudflare/staging-worker-v7.js"
+      - "cloudflare/migrations/staging/**"
+      - "cloudflare/STAGING-EXECUTOR-V7-DEPLOY.md"
       - ".github/workflows/staging-validation.yml"
   pull_request:
     paths:
       - "staging-panel.html"
       - "scripts/validate-staging.mjs"
+      - "scripts/test-task-executor.mjs"
+      - "cloudflare/task-executor.js"
+      - "cloudflare/staging-worker-v7.js"
+      - "cloudflare/migrations/staging/**"
+      - "cloudflare/STAGING-EXECUTOR-V7-DEPLOY.md"
       - ".github/workflows/staging-validation.yml"
   workflow_dispatch:
 permissions:
@@ -33,3 +40,37 @@ jobs:
         run: node --check --input-type=module < cloudflare/staging-worker-v7.js
       - name: Test staging task executor behavior
         run: node --experimental-default-type=module scripts/test-task-executor.mjs
+      - name: Validate staging D1 schema in an isolated SQLite database
+        run: |
+          python - <<'PY'
+          import pathlib
+          import sqlite3
+
+          migration = pathlib.Path("cloudflare/migrations/staging/0001_staging_schema.sql").read_text()
+          db = sqlite3.connect(":memory:")
+          db.executescript(migration)
+
+          required = {
+              "products": {"id", "name", "country", "category", "price", "source_url", "affiliate_url", "status", "created_at"},
+              "tasks": {"id", "title", "description", "status", "scheduled_at", "executed_at", "created_at"},
+              "research_items": {"id", "title", "country", "category", "source_url", "details", "collected_at"},
+              "campaigns": {"id", "name", "channel", "content", "status", "created_at"},
+              "finance_entries": {"id", "type", "description", "amount", "currency", "entry_date"},
+              "agent_runs": {"id", "agent_name", "task", "status", "result", "started_at", "finished_at", "created_at"},
+              "app_settings": {"setting_key", "setting_value", "updated_at"},
+              "login_attempts": {"ip_hash", "window_started_at", "attempts"},
+          }
+          for table, expected in required.items():
+              actual = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+              assert expected <= actual, f"{table}: missing columns {sorted(expected - actual)}"
+
+          defaults = {
+              "products": ("status", "'new'"),
+              "tasks": ("status", "'pending'"),
+          }
+          for table, (column, expected) in defaults.items():
+              info = {row[1]: row[4] for row in db.execute(f"PRAGMA table_info({table})")}
+              assert info[column] == expected, f"{table}.{column}: expected default {expected}, got {info[column]}"
+
+          print("PASS: staging D1 schema created in an isolated database; required columns and defaults verified.")
+          PY
