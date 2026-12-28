@@ -14,7 +14,7 @@ class FakeDB {
       bind(...args) { values = args; return this; },
       async all() {
         if (sql.includes("SELECT id, title, description FROM tasks")) {
-          return { results: db.tasks.filter(t => t.attempt_count < values[0] && (t.status === "pending" || (t.status === "running" && t.lease_expires_at <= values[1]))).sort((a,b) => a.id-b.id).slice(0, values[2]) };
+          return { results: db.tasks.filter(t => t.attempt_count < values[0] && (t.status === "pending" || (t.status === "running" && (t.lease_expires_at == null || t.lease_expires_at <= values[1])))).sort((a,b) => a.id-b.id).slice(0, values[2]) };
         }
         throw new Error("Consulta all não reconhecida: " + sql);
       },
@@ -26,7 +26,7 @@ class FakeDB {
       async run() {
         if (sql.startsWith("UPDATE tasks SET status = 'running'")) {
           const t = db.tasks.find(x => x.id === values[1]);
-          if (!t || t.attempt_count >= values[2] || !(t.status === "pending" || (t.status === "running" && t.lease_expires_at <= values[3]))) return { meta: { changes: 0 } };
+          if (!t || t.attempt_count >= values[2] || !(t.status === "pending" || (t.status === "running" && (t.lease_expires_at == null || t.lease_expires_at <= values[3])))) return { meta: { changes: 0 } };
           t.status = "running"; t.attempt_count += 1; t.lease_expires_at = values[0]; return { meta: { changes: 1 } };
         }
         if (sql.startsWith("UPDATE tasks SET status = 'completed'")) {
@@ -120,3 +120,9 @@ const exhaustedOut = await executeStagingTasks(exhausted, "2026-12-20T12:00:00.0
 assert.equal(exhaustedOut.length, 0);
 assert.equal(exhausted.tasks[0].status, "running");
 console.log("PASS: tarefa que atingiu o limite de tentativas não é repetida automaticamente.");
+
+const legacy = new FakeDB([{ id: 8, title: "AUDITORIA: tarefa antiga", status: "running", attempt_count: 0, lease_expires_at: null }]);
+const legacyOut = await executeStagingTasks(legacy, "2026-12-20T12:00:00.000Z");
+assert.equal(legacyOut[0].status, "completed");
+assert.equal(legacy.tasks[0].attempt_count, 1);
+console.log("PASS: tarefa antiga sem lease também pode ser recuperada.");
