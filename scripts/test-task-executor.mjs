@@ -48,7 +48,7 @@ class FakeDB {
           return { meta: { changes: 1 } };
         }
         if (sql.startsWith("INSERT INTO agent_runs")) {
-          if (db.failCompletedLog && values[2] === "completed") throw new Error("Falha simulada ao gravar histórico");
+          if (db.failCompletedLog && sql.includes("'completed'")) throw new Error("Falha simulada ao gravar histórico");
           let allowed = true;
           if (sql.includes("WHERE EXISTS")) {
             const id = values[values.length - 3];
@@ -63,9 +63,15 @@ class FakeDB {
                 t.lease_expires_at > now);
             }
           }
-          if (allowed) db.runs.push({ agent_name: values[0] === "scheduler" ? "scheduler" : values[0],
-            task: values[1], status: sql.includes("'completed'") ? "completed" : (sql.includes("'failed'") ? "failed" : values[2]),
-            result: values[2] === "completed" || values[2] === "failed" ? values[3] : values[1] });
+          if (allowed) {
+            const exhaustedInsert = sql.includes("SELECT 'scheduler'");
+            db.runs.push({
+              agent_name: exhaustedInsert ? "scheduler" : values[0],
+              task: exhaustedInsert ? values[0] : values[1],
+              status: sql.includes("'completed'") ? "completed" : "failed",
+              result: exhaustedInsert ? values[1] : values[2]
+            });
+          }
           return { meta: { changes: allowed ? 1 : 0 } };
         }
         if (sql.startsWith("UPDATE tasks SET status = 'completed'")) {
