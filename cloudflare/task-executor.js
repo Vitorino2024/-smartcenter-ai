@@ -67,12 +67,16 @@ export async function executeStagingTasks(DB, now = new Date().toISOString()) {
         });
       }
 
-      await DB.prepare(
-        "UPDATE tasks SET status = 'completed', executed_at = ? WHERE id = ? AND status = 'running'"
-      ).bind(now, task.id).run();
-      await DB.prepare(
-        "INSERT INTO agent_runs (agent_name, task, status, result, started_at, finished_at, created_at) VALUES (?,?,?,?,?,?,?)"
-      ).bind(kind === "audit" ? "auditor" : "reporter", title, "completed", result, now, now, now).run();
+      // D1 batch is transactional: a failed run-log insert cannot leave a completed task without history.
+      const finalized = await DB.batch([
+        DB.prepare(
+          "INSERT INTO agent_runs (agent_name, task, status, result, started_at, finished_at, created_at) VALUES (?,?,?,?,?,?,?)"
+        ).bind(kind === "audit" ? "auditor" : "reporter", title, "completed", result, now, now, now),
+        DB.prepare(
+          "UPDATE tasks SET status = 'completed', executed_at = ? WHERE id = ? AND status = 'running'"
+        ).bind(now, task.id)
+      ]);
+      if (!(finalized?.[1]?.meta?.changes > 0)) throw new Error("Não foi possível confirmar a conclusão da tarefa.");
       results.push({ id: task.id, status: "completed", result: JSON.parse(result) });
     } catch (error) {
       const message = String(error?.message || "Erro interno").slice(0, 300);
