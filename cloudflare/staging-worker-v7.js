@@ -93,7 +93,7 @@ const MAX_TASK_ATTEMPTS = 3;
 async function failExhaustedTasks(DB, now) {
   const exhausted = await DB.prepare(
     "SELECT id, title FROM tasks WHERE status = 'running' AND attempt_count >= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?) ORDER BY id ASC LIMIT ?"
-  ).bind(MAX_TASK_ATTEMPTS, now, now, MAX_TASKS_PER_RUN).all();
+  ).bind(MAX_TASK_ATTEMPTS, now, MAX_TASKS_PER_RUN).all();
   const results = [];
   for (const task of exhausted.results || []) {
     const reason = "Limite de tentativas automáticas atingido; requer revisão manual.";
@@ -285,8 +285,9 @@ async function handle(request, env) {
           Number(data.price), String(data.source_url || "").slice(0,1000), String(data.affiliate_url || "").slice(0,1000), "new", now).run();
     } else if (table === "tasks") {
       if (!validText(data.title, 180) || (data.scheduled_at != null && (typeof data.scheduled_at !== "string" || !Number.isFinite(Date.parse(data.scheduled_at))))) return json({ error: "Task title or scheduled date is invalid" }, 400, origin);
+      const scheduledAt = data.scheduled_at == null ? null : new Date(data.scheduled_at).toISOString();
       result = await env.DB.prepare("INSERT INTO tasks (title,description,status,scheduled_at,created_at) VALUES (?,?,?,?,?)")
-        .bind(data.title.trim(), String(data.description || "").slice(0,2000), "pending", data.scheduled_at || null, now).run();
+        .bind(data.title.trim(), String(data.description || "").slice(0,2000), "pending", scheduledAt, now).run();
     } else if (table === "research_items") {
       if (!validText(data.title, 180) || !validOptionalUrl(data.source_url)) return json({ error: "Research title or source URL is invalid" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO research_items (title,country,category,source_url,details,collected_at) VALUES (?,?,?,?,?,?)")
