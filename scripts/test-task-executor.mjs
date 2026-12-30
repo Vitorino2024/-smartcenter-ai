@@ -16,6 +16,7 @@ class FakeDB {
       bind(...args) { values = args; return this; },
       async all() {
         if (sql.includes("SELECT id, title FROM tasks WHERE status = 'running'")) {
+          assert.equal(values.length, 3, "consulta de tarefas esgotadas deve receber exatamente 3 parâmetros");
           return { results: db.tasks.filter(t => t.status === "running" && t.attempt_count >= values[0] &&
             (t.lease_expires_at == null || t.lease_expires_at <= values[1])).slice(0, values[2]) };
         }
