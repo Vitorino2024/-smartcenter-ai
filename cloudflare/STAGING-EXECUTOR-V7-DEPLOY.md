@@ -17,6 +17,13 @@
 7. Confirme os secrets de homologação `APP_LOGIN_PASSWORD` e `APP_AUTH_SECRET`; não os copie para o código nem os envie no chat.
 8. Não use a migração de staging no banco de produção `smartcenter-db`.
 
+## Diagnóstico do schema D1 (somente leitura)
+1. No D1 Console, selecione exclusivamente **smartcenter-staging-db**.
+2. Abra `cloudflare/migrations/staging/inspect_staging_schema.sql` no GitHub e copie a consulta completa.
+3. Execute a consulta no Console. Ela apenas lê `sqlite_schema` e `pragma_table_info`; não cria, altera ou apaga nada.
+4. Verifique se aparece `<TABLE MISSING>` e compare as colunas de `tasks`, principalmente `executed_at`, `lease_expires_at`, `lease_token` e `attempt_count`, além de `login_attempts`.
+5. Não aplique a migração `0001` em banco existente. Com o resultado do diagnóstico, prepare uma migração corretiva específica para as colunas realmente ausentes. Faça backup antes de qualquer alteração.
+
 ## Publicação manual no Cloudflare
 1. Abra Workers & Pages → `smartcenter-ai-staging` → Edit code.
 2. Substitua o conteúdo pelo arquivo `cloudflare/staging-worker-v7.js` deste repositório.
