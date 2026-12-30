@@ -16,7 +16,7 @@ function newLeaseToken() {
 async function failExhaustedTasks(DB, now) {
   const exhausted = await DB.prepare(
     "SELECT id, title FROM tasks WHERE status = 'running' AND attempt_count >= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?) ORDER BY id ASC LIMIT ?"
-  ).bind(MAX_TASK_ATTEMPTS, now, now, MAX_TASKS_PER_RUN).all();
+  ).bind(MAX_TASK_ATTEMPTS, now, MAX_TASKS_PER_RUN).all();
   const results = [];
   for (const task of exhausted.results || []) {
     const reason = "Limite de tentativas automáticas atingido; requer revisão manual.";
