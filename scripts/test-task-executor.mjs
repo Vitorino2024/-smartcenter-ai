@@ -27,7 +27,7 @@ class FakeDB {
             (t.scheduled_at == null || t.scheduled_at <= values[offset + 1]) &&
             (t.status === "pending" || (t.status === "running" &&
               (t.lease_expires_at == null || t.lease_expires_at <= values[offset + 2]))));
-          return { results: rows.sort((a,b) => a.id-b.id).slice(0, onlyId ? 1 : values[2]) };
+          return { results: rows.sort((a,b) => a.id-b.id).slice(0, onlyId ? 1 : values[3]) };
         }
         throw new Error("Consulta all não reconhecida: " + sql);
       },
