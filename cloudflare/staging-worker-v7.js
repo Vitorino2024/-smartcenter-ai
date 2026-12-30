@@ -93,7 +93,7 @@ const MAX_TASK_ATTEMPTS = 3;
 async function failExhaustedTasks(DB, now) {
   const exhausted = await DB.prepare(
     "SELECT id, title FROM tasks WHERE status = 'running' AND attempt_count >= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?) ORDER BY id ASC LIMIT ?"
-  ).bind(MAX_TASK_ATTEMPTS, now, MAX_TASKS_PER_RUN).all();
+  ).bind(MAX_TASK_ATTEMPTS, now, now, MAX_TASKS_PER_RUN).all();
   const results = [];
   for (const task of exhausted.results || []) {
     const reason = "Limite de tentativas automáticas atingido; requer revisão manual.";
@@ -110,12 +110,12 @@ async function failExhaustedTasks(DB, now) {
 
 async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskId = null) {
   const results = await failExhaustedTasks(DB, now);
-  const eligibleSql = "attempt_count < ? AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))";
+  const eligibleSql = "attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))";
   const pending = onlyTaskId === null
     ? await DB.prepare(`SELECT id, title, description FROM tasks WHERE ${eligibleSql} ORDER BY id ASC LIMIT ?`)
         .bind(MAX_TASK_ATTEMPTS, now, MAX_TASKS_PER_RUN).all()
     : await DB.prepare(`SELECT id, title, description FROM tasks WHERE id = ? AND ${eligibleSql}`)
-        .bind(onlyTaskId, MAX_TASK_ATTEMPTS, now).all();
+        .bind(onlyTaskId, MAX_TASK_ATTEMPTS, now, now).all();
   for (const task of pending.results || []) {
     const title = String(task.title || "");
     const kind = title.toUpperCase().startsWith("RELATORIO:") ? "report"
@@ -127,8 +127,8 @@ async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskI
     if (!globalThis.crypto?.randomUUID) throw new Error("Secure UUID generation is unavailable.");
     const leaseToken = globalThis.crypto.randomUUID();
     const leaseExpiresAt = new Date(Date.parse(now) + TASK_LEASE_MS).toISOString();
-    const claim = await DB.prepare("UPDATE tasks SET status = 'running', attempt_count = attempt_count + 1, lease_expires_at = ?, lease_token = ? WHERE id = ? AND attempt_count < ? AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))")
-      .bind(leaseExpiresAt, leaseToken, task.id, MAX_TASK_ATTEMPTS, now).run();
+    const claim = await DB.prepare("UPDATE tasks SET status = 'running', attempt_count = attempt_count + 1, lease_expires_at = ?, lease_token = ? WHERE id = ? AND attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))")
+      .bind(leaseExpiresAt, leaseToken, task.id, MAX_TASK_ATTEMPTS, now, now).run();
     if (!(claim.meta?.changes > 0)) {
       results.push({ id: task.id, status: "skipped", reason: "Tarefa já reivindicada por outra execução." });
       continue;
@@ -232,7 +232,7 @@ async function handle(request, env) {
     if (!task) return json({ ok: false, message: "Nenhuma tarefa AUDITORIA pendente encontrada." }, 404, origin);
     const now = new Date().toISOString();
     const results = await executeStagingTasks(env.DB, now, task.id);
-    const result = results[0] || { id: task.id, status: "not_processed" };
+    const result = results.find(item => item.id === task.id) || { id: task.id, status: "not_processed" };
     return json({ ok: result.status === "completed", task: result }, result.status === "completed" ? 200 : 409, origin);
   }
   if (path === "/api/agent-runs" && request.method === "GET") {
