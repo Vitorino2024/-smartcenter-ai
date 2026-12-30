@@ -3,7 +3,7 @@ import { executeStagingTasks } from "../cloudflare/task-executor.js";
 
 class FakeDB {
   constructor(tasks = []) {
-    this.tasks = tasks.map(t => ({ status: "pending", attempt_count: 0, lease_expires_at: null, lease_token: null, ...t }));
+    this.tasks = tasks.map(t => ({ status: "pending", scheduled_at: null, attempt_count: 0, lease_expires_at: null, lease_token: null, ...t }));
     this.runs = [];
     this.counts = { products: 2, research_items: 3, campaigns: 1, finance_entries: 4 };
     this.onFirst = null;
@@ -24,8 +24,9 @@ class FakeDB {
           const offset = onlyId ? 1 : 0;
           const rows = db.tasks.filter(t => (!onlyId || t.id === values[0]) &&
             t.attempt_count < values[offset] &&
+            (t.scheduled_at == null || t.scheduled_at <= values[offset + 1]) &&
             (t.status === "pending" || (t.status === "running" &&
-              (t.lease_expires_at == null || t.lease_expires_at <= values[offset + 1]))));
+              (t.lease_expires_at == null || t.lease_expires_at <= values[offset + 2]))));
           return { results: rows.sort((a,b) => a.id-b.id).slice(0, onlyId ? 1 : values[2]) };
         }
         throw new Error("Consulta all não reconhecida: " + sql);
@@ -39,9 +40,9 @@ class FakeDB {
       async run() {
         if (sql.startsWith("UPDATE tasks SET status = 'running'")) {
           const t = db.tasks.find(x => x.id === values[2]);
-          if (!t || t.attempt_count >= values[3] ||
+          if (!t || t.attempt_count >= values[3] || (t.scheduled_at != null && t.scheduled_at > values[4]) ||
             !(t.status === "pending" || (t.status === "running" &&
-              (t.lease_expires_at == null || t.lease_expires_at <= values[4]))))
+              (t.lease_expires_at == null || t.lease_expires_at <= values[5]))))
             return { meta: { changes: 0 } };
           t.status = "running"; t.attempt_count += 1;
           t.lease_expires_at = values[0]; t.lease_token = values[1];
@@ -163,6 +164,14 @@ const legacyOut = await executeStagingTasks(legacy, "2026-12-20T12:00:00.000Z");
 assert.equal(legacyOut[0].status, "completed");
 assert.equal(legacy.tasks[0].attempt_count, 1);
 console.log("PASS: tarefa antiga sem lease também pode ser recuperada.");
+
+const futureScheduled = new FakeDB([{ id: 10, title: "AUDITORIA: ainda não agendada", scheduled_at: "2026-12-20T12:15:00.000Z" }]);
+const futureOut = await executeStagingTasks(futureScheduled, "2026-12-20T12:00:00.000Z");
+assert.equal(futureOut.length, 0);
+assert.equal(futureScheduled.tasks[0].status, "pending");
+const dueOut = await executeStagingTasks(futureScheduled, "2026-12-20T12:15:00.000Z");
+assert.equal(dueOut[0].status, "completed");
+console.log("PASS: tarefas agendadas no futuro aguardam até o horário definido.");
 
 const stolen = new FakeDB([{ id: 9, title: "AUDITORIA: posse perdida", description: "" }]);
 stolen.onFirst = async () => {
