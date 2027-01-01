@@ -128,7 +128,7 @@ async function handle(request, env) {
       const stock = data.stock === undefined || data.stock === null || data.stock === "" ? 0 : Number(data.stock);
       if (!Number.isFinite(cost) || cost < 0 || cost > 100000000 || !Number.isInteger(stock) || stock < 0 || stock > 2147483647)
         return json({ error: "Invalid own-store cost or stock" }, 400, origin);
-      if (productType === "Afiliado" && !/^https?:\\/\\//i.test(affiliateUrl))
+      if (productType === "Afiliado" && !(affiliateUrl.toLowerCase().startsWith("https://") || affiliateUrl.toLowerCase().startsWith("http://")))
         return json({ error: "A valid affiliate URL is required" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO products (name,country,category,product_type,price,source_url,affiliate_url,sku,cost,stock,supplier,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .bind(data.name.trim(), String(data.country || "Global").slice(0,80), String(data.category || productType).slice(0,100),
