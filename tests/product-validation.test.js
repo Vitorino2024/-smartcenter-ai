@@ -78,3 +78,22 @@ test('interface converte números importados antes de inseri-los no HTML', () =>
   assert.match(html,/Number\(s\.shippingMin\|\|0\)/);
   assert.match(html,/Number\(s\.rating\)/);
 });
+
+test('offline records are marked pending and retried before remote data is merged', () => {
+  const html = fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+  assert.match(html,/async function syncPendingRecords\(\)/);
+  assert.match(html,/await syncPendingRecords\(\);\s*const data=await api\('\/api\/data'\)/);
+  assert.match(html,/localRecord\._syncPending=true/);
+  assert.match(html,/localRecord\._syncPending=false/);
+  assert.match(html,/item\._syncPending=false/);
+  assert.match(html,/recordPayload\(table,item\)/);
+  assert.match(html,/Registro[s]? novos pendentes foram sincronizados/);
+});
+
+test('new product, task, supplier and finance records carry an offline sync marker', () => {
+  const html = fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+  assert.match(html,/status:'pending',_syncPending:true/);
+  assert.match(html,/product\._syncPending=true/);
+  assert.match(html,/supplier\._syncPending=true/);
+  assert.match(html,/_syncPending:true\}\);save\(\)/);
+});
