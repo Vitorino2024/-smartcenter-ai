@@ -31,7 +31,7 @@ class FakeD1 {
             t.attempt_count >= maxAttempts &&
             (!t.lease_expires_at || t.lease_expires_at <= now)).sort((a,b)=>a.id-b.id).slice(0,limit) };
         }
-        if (/SELECT id, title, description FROM tasks WHERE/.test(sql)) {
+        if (/SELECT id, title, description, attempt_count FROM tasks WHERE/.test(sql)) {
           let rows = db.tasks.filter(t => t.attempt_count < values[0] &&
             (!t.scheduled_at || t.scheduled_at <= values[1]) &&
             (t.status === 'pending' || (t.status === 'running' &&
