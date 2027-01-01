@@ -57,7 +57,8 @@
 <div id="profitResults" class="muted" style="margin-top:8px" aria-live="polite"></div>
 <p class="muted" style="font-size:11px;margin-top:10px">A simulação não inclui IVA/impostos, publicidade, devoluções, perdas, custos fixos da empresa ou variações cambiais. Confirme as taxas reais do marketplace, do pagamento e as obrigações fiscais aplicáveis antes de definir o preço.</p>
 </section>
-\n<section class="notice"><b>Transparência:</b> esta aplicação ainda não está conectada à Amazon, Google Trends, TikTok, Instagram, fornecedores, pagamentos ou bancos. Não apresenta tendências ao vivo nem gera vendas sozinha. Os dados ficam no armazenamento local deste navegador; faça exportações de segurança. Publicações, pagamentos, compras e reembolsos exigirão integrações oficiais e controles de autorização.</section>
+
+<section class="notice"><b>Transparência:</b> esta aplicação ainda não está conectada à Amazon, Google Trends, TikTok, Instagram, fornecedores, pagamentos ou bancos. Não apresenta tendências ao vivo nem gera vendas sozinha. Os dados ficam no armazenamento local deste navegador; faça exportações de segurança. Publicações, pagamentos, compras e reembolsos exigirão integrações oficiais e controles de autorização.</section>
 <div class="row" style="margin-top:12px"><button class="btn secondary" type="button" onclick="exportData()">Exportar meus dados</button><button class="btn secondary" type="button" onclick="el('importFile').click()">Importar dados</button><input id="importFile" type="file" accept="application/json" style="display:none" onchange="importData(event)"></div>
 <div class="footer">SMARTCENTER AI • MVP 2.1 • Dados locais neste dispositivo • Construção por etapas</div>
 </main>
@@ -109,4 +110,5 @@ function calculateProfitability(){
  el('profitResults').innerHTML='<div class="item"><strong>Lucro estimado por unidade: '+euro(profit)+'</strong><small>Receita de venda: '+euro(price)+' • Taxa percentual estimada: '+euro(marketplace)+'</small></div><div class="item"><strong>Margem estimada: '+margin.toFixed(2).replace('.',',')+'%</strong><small>ROI sobre os custos informados: '+(roi===null?'Não calculável':roi.toFixed(2).replace('.',',')+'%')+'</small></div><div class="item"><strong>Ponto de equilíbrio: '+(breakEven===null?'Não calculável':euro(breakEven))+'</strong><small>Preço mínimo estimado para cobrir os custos informados, considerando a taxa percentual.</small></div><div class="item"><strong>Custos considerados: '+euro(variable)+'</strong><small>Produto, envio, taxa percentual, taxa fixa, embalagem e outros custos.</small></div>';
 }
 function resetProfitability(){['calcName','calcPrice','calcCost','calcShipping','calcFee','calcPayment','calcPack','calcOther'].forEach(id=>el(id).value='');el('profitLog').textContent='Preencha os valores para simular uma venda.';el('profitResults').textContent=''}
-\n</script></body></html>
+
+</script></body></html>
