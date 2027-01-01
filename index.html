@@ -17,7 +17,8 @@
 .item{border-top:1px solid var(--line);padding:11px 0}.item:first-child{border-top:0}.item strong{font-size:13px}.item small{display:block;color:var(--muted);margin-top:4px;line-height:1.45}.notice{border:1px solid #6b5229;background:#2b2417;color:#ffe6b4;border-radius:13px;padding:12px;font-size:12px;line-height:1.55;margin-top:14px}.log{white-space:pre-wrap;background:#091525;border:1px solid var(--line);border-radius:10px;padding:11px;color:var(--mint);font-size:12px;min-height:44px;margin-top:10px}.footer{text-align:center;color:var(--muted);font-size:11px;padding:25px 0}
 .tabs{display:flex;gap:7px;flex-wrap:wrap;margin:15px 0}.tab{background:#102039;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:8px 12px;font-size:12px;cursor:pointer}.tab.active{color:var(--mint);border-color:#3b7968}
 @media(max-width:780px){.grid{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}.wrap{padding:16px 12px 40px}.metric .value{font-size:23px}}
-</style></head>
+</style><script src="./profitability.js"></script>
+</head>
 <body><main class="wrap">
 <header class="top"><div class="brand">SMARTCENTER<span>.AI</span></div><div class="tag">AUTONOMOUS BUSINESS • MVP 2.0</div></header>
 <section class="hero" id="overview"><div class="eyebrow">WORLDWIDE OPPORTUNITY ENGINE</div><h1>Um negócio digital.<br>Uma central de comando.</h1><p>Organize afiliados, loja própria, tendências, conteúdo e resultados num único lugar. Esta versão guarda os dados neste navegador; as integrações externas ainda precisam ser conectadas.</p></section>
@@ -104,7 +105,8 @@ function calculateProfitability(){
  const price=calcNumber('calcPrice'),cost=calcNumber('calcCost'),shipping=calcNumber('calcShipping'),fee=calcNumber('calcFee'),payment=calcNumber('calcPayment'),pack=calcNumber('calcPack'),other=calcNumber('calcOther');
  const values=[price,cost,shipping,fee,payment,pack,other];
  if(values.some(v=>v===null||v<0)||fee>100||price<=0){el('profitLog').textContent='Preencha todos os campos com valores válidos. O preço deve ser maior que zero e a taxa percentual deve ficar entre 0 e 100.';el('profitResults').textContent='';return}
- const marketplace=price*fee/100,variable=cost+shipping+pack+other+payment+marketplace,profit=price-variable,margin=profit/price*100,investment=variable,roi=investment>0?profit/investment*100:null,breakEven=(1-fee/100)>0?(cost+shipping+pack+other+payment)/(1-fee/100):null;
+ const result=window.SmartCenterProfitability.calculate({price,cost,shipping,feePercent:fee,payment,packaging:pack,other});
+ const {marketplaceFee:marketplace,totalCosts:variable,profit,marginPercent:margin,roiPercent:roi,breakEvenPrice:breakEven}=result;
  const name=el('calcName').value.trim();
  el('profitLog').textContent=(name?name+' — ':'')+'Simulação calculada com os dados informados.';
  el('profitResults').innerHTML='<div class="item"><strong>Lucro estimado por unidade: '+euro(profit)+'</strong><small>Receita de venda: '+euro(price)+' • Taxa percentual estimada: '+euro(marketplace)+'</small></div><div class="item"><strong>Margem estimada: '+margin.toFixed(2).replace('.',',')+'%</strong><small>ROI sobre os custos informados: '+(roi===null?'Não calculável':roi.toFixed(2).replace('.',',')+'%')+'</small></div><div class="item"><strong>Ponto de equilíbrio: '+(breakEven===null?'Não calculável':euro(breakEven))+'</strong><small>Preço mínimo estimado para cobrir os custos informados, considerando a taxa percentual.</small></div><div class="item"><strong>Custos considerados: '+euro(variable)+'</strong><small>Produto, envio, taxa percentual, taxa fixa, embalagem e outros custos.</small></div>';
