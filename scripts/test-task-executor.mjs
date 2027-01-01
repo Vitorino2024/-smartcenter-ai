@@ -68,10 +68,10 @@ class FakeDB {
           if (allowed) {
             const exhaustedInsert = sql.includes("SELECT 'scheduler'");
             db.runs.push({
-              agent_name: exhaustedInsert ? "scheduler" : values[0],
-              task: exhaustedInsert ? values[0] : values[1],
+              agent_name: exhaustedInsert || sql.includes("'needs_review'") ? "scheduler" : values[0],
+              task: exhaustedInsert ? values[0] : sql.includes("'needs_review'") ? values[0] : values[1],
               status: sql.includes("'completed'") ? "completed" : sql.includes("'needs_review'") ? "needs_review" : "failed",
-              result: exhaustedInsert ? values[1] : values[2]
+              result: exhaustedInsert ? values[1] : sql.includes("'needs_review'") ? values[1] : values[2]
             });
           }
           return { meta: { changes: allowed ? 1 : 0 } };
