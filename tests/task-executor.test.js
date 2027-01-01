@@ -38,7 +38,7 @@ class FakeD1 {
               (!t.lease_expires_at || t.lease_expires_at <= values[2]))));
           if (/WHERE id = \? AND/.test(sql)) rows = rows.filter(t => t.id === values[0]);
           else rows = rows.sort((a,b)=>a.id-b.id).slice(0, values[3]);
-          return { results: rows.map(({id,title,description})=>({id,title,description})) };
+          return { results: rows.map(({id,title,description,attempt_count})=>({id,title,description,attempt_count})) };
         }
         throw new Error('Unexpected all SQL: '+sql);
       },
@@ -68,7 +68,7 @@ class FakeD1 {
   async batch(statements) {
     const insert = statements[0], update = statements[1];
     const isExhausted = /'scheduler'/.test(insert.sql);
-    const isFailure = /SET status = 'failed'/.test(update.sql);
+    const isFailure = /SET status = '(failed|pending)'/.test(update.sql);
     const taskId = isExhausted ? insert.values[5] : (isFailure ? update.values[0] : update.values[1]);
     const task = this.tasks.find(t=>t.id===taskId);
     const token = isExhausted ? null : (isFailure ? update.values[1] : update.values[2]);
@@ -82,7 +82,7 @@ class FakeD1 {
       task.status='failed'; task.lease_expires_at=null; task.lease_token=null;
     } else if (isFailure) {
       this.agentRuns.push({agent_name:insert.values[0],task:insert.values[1],status:'failed',result:insert.values[2]});
-      task.status='failed'; task.lease_expires_at=null; task.lease_token=null;
+      task.status = update.sql.includes("SET status = 'pending'") ? 'pending' : 'failed'; task.lease_expires_at=null; task.lease_token=null;
     } else {
       this.agentRuns.push({agent_name:insert.values[0],task:insert.values[1],status:'completed',result:insert.values[2]});
       task.status='completed'; task.executed_at=update.values[0]; task.lease_expires_at=null; task.lease_token=null;
@@ -157,8 +157,9 @@ test('moves expired tasks at the attempt ceiling to failed for manual review', a
 test('records a failed execution and releases its lease after a D1 read error', async () => {
   const db=new FakeD1([{id:8,title:'RELATORIO: falha'}],{failCountTable:'products'});
   const result=await executeStagingTasks(db,NOW);
-  assert.equal(result[0].status,'failed');
-  assert.equal(db.tasks[0].status,'failed');
+  assert.equal(result[0].status,'retry_scheduled');
+  assert.equal(db.tasks[0].status,'pending');
+  assert.equal(db.tasks[0].attempt_count,1);
   assert.equal(db.tasks[0].lease_token,null);
   assert.equal(db.agentRuns[0].status,'failed');
 });
