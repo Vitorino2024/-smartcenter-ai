@@ -15,7 +15,7 @@
 5. Inspecione as tabelas e colunas existentes no D1 de homologação por consultas somente de leitura. O executor v7 exige, no mínimo, as tabelas `products`, `tasks`, `research_items`, `campaigns`, `finance_entries` e `agent_runs`; a tabela `tasks` precisa conter `executed_at`.
 6. **Somente se o banco de homologação estiver vazio**, aplique `cloudflare/migrations/staging/0001_staging_schema.sql`. Se já houver tabelas, não execute a migração: `CREATE TABLE IF NOT EXISTS` não corrige colunas ausentes nem altera defaults existentes. Faça uma migração corretiva separada após comparar o schema.
 7. Confirme os secrets de homologação `APP_LOGIN_PASSWORD` e `APP_AUTH_SECRET`; não os copie para o código nem os envie no chat.
-8. Não use a migração de staging no banco de produção `smartcenter-db`.
+8. Não use nenhuma migração de staging no banco de produção `smartcenter-db`.
 
 ## Diagnóstico do schema D1 (somente leitura)
 1. No D1 Console, selecione exclusivamente **smartcenter-staging-db**.
@@ -23,6 +23,13 @@
 3. Execute a consulta no Console. Ela apenas lê `sqlite_schema` e `pragma_table_info`; não cria, altera ou apaga nada.
 4. Verifique se aparece `<TABLE MISSING>` e compare as colunas de `tasks`, principalmente `executed_at`, `lease_expires_at`, `lease_token` e `attempt_count`, além de `login_attempts`.
 5. Não aplique a migração `0001` em banco existente. Com o resultado do diagnóstico, prepare uma migração corretiva específica para as colunas realmente ausentes. Faça backup antes de qualquer alteração.
+
+## Migração corretiva para o schema existente
+A migração `cloudflare/migrations/staging/0002_repair_existing_staging_schema.sql` foi preparada para o estado observado no D1 de staging: adiciona `lease_expires_at`, `lease_token` e `attempt_count` à tabela `tasks`, e cria `login_attempts`. Ela é aditiva e preserva os registros existentes; não apaga nem recria tabelas.
+
+**Não é idempotente:** execute-a no máximo uma vez. Antes de aplicar, faça backup/export, repita as consultas de inspeção para confirmar que as três colunas ainda estão ausentes e que `login_attempts` ainda não existe. Se o estado mudou, não execute este arquivo sem preparar uma nova migração específica. A migração foi validada localmente contra uma estrutura equivalente e manteve uma linha de tarefa de teste, mas ainda **não foi executada no D1 remoto**.
+
+A aplicação no Console Cloudflare é uma ação manual e separada. Não aplique até confirmar o backup e a autorização do responsável pelo banco. Nunca execute no banco de produção.
 
 ## Publicação manual no Cloudflare
 1. Abra Workers & Pages → `smartcenter-ai-staging` → Edit code.
