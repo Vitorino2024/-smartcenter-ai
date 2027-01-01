@@ -66,18 +66,24 @@ class FakeD1 {
   async batch(statements) {
     const insert = statements[0], update = statements[1];
     const isExhausted = /'scheduler'/.test(insert.sql);
-    const taskId = isExhausted ? insert.values[5] : update.values[1];
+    const isFailure = /SET status = 'failed'/.test(update.sql);
+    const taskId = isExhausted ? insert.values[5] : (isFailure ? update.values[0] : update.values[1]);
     const task = this.tasks.find(t=>t.id===taskId);
+    const token = isExhausted ? null : (isFailure ? update.values[1] : update.values[2]);
+    const checkTime = isExhausted ? insert.values[7] : (isFailure ? update.values[2] : update.values[3]);
     const eligible = isExhausted
-      ? task?.status==='running' && task.attempt_count>=3 && (!task.lease_expires_at || task.lease_expires_at<=insert.values[7])
-      : task?.status==='running' && task.lease_token===update.values[2] && task.lease_expires_at>update.values[3];
+      ? task?.status==='running' && task.attempt_count>=3 && (!task.lease_expires_at || task.lease_expires_at<=checkTime)
+      : task?.status==='running' && task.lease_token===token && task.lease_expires_at>checkTime;
     if (!eligible) return [{meta:{changes:0}},{meta:{changes:0}}];
-    if (!isExhausted) {
-      this.agentRuns.push({agent_name:insert.values[0],task:insert.values[1],status:'completed',result:insert.values[2]});
-      task.status='completed'; task.executed_at=update.values[0]; task.lease_expires_at=null; task.lease_token=null;
-    } else {
+    if (isExhausted) {
       this.agentRuns.push({agent_name:'scheduler',task:insert.values[0],status:'failed',result:insert.values[1]});
       task.status='failed'; task.lease_expires_at=null; task.lease_token=null;
+    } else if (isFailure) {
+      this.agentRuns.push({agent_name:insert.values[0],task:insert.values[1],status:'failed',result:insert.values[2]});
+      task.status='failed'; task.lease_expires_at=null; task.lease_token=null;
+    } else {
+      this.agentRuns.push({agent_name:insert.values[0],task:insert.values[1],status:'completed',result:insert.values[2]});
+      task.status='completed'; task.executed_at=update.values[0]; task.lease_expires_at=null; task.lease_token=null;
     }
     return [{meta:{changes:1}},{meta:{changes:1}}];
   }
@@ -152,5 +158,5 @@ test('records a failed execution and releases its lease after a D1 read error', 
   assert.equal(result[0].status,'failed');
   assert.equal(db.tasks[0].status,'failed');
   assert.equal(db.tasks[0].lease_token,null);
-  assert.equal(db.agentRuns[0].status,'completed'); // replaced below by the failure assertion if the mock sees failure path
+  assert.equal(db.agentRuns[0].status,'failed');
 });
