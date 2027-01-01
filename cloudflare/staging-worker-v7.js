@@ -109,7 +109,7 @@ async function failExhaustedTasks(DB, now) {
 }
 
 async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskId = null) {
-  const results = await failExhaustedTasks(DB, now);
+  const results = onlyTaskId === null ? await failExhaustedTasks(DB, now) : [];
   const eligibleSql = "attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))";
   const pending = onlyTaskId === null
     ? await DB.prepare(`SELECT id, title, description FROM tasks WHERE ${eligibleSql} ORDER BY id ASC LIMIT ?`)
@@ -228,9 +228,9 @@ async function handle(request, env) {
     return json({ error: "Authentication required" }, 401, origin);
 
   if (path === "/api/run-audit-once" && request.method === "POST") {
-    const task = await env.DB.prepare("SELECT id FROM tasks WHERE upper(title) LIKE 'AUDITORIA:%' AND attempt_count < ? AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?))) ORDER BY id ASC LIMIT 1").bind(MAX_TASK_ATTEMPTS, new Date().toISOString()).first();
-    if (!task) return json({ ok: false, message: "Nenhuma tarefa AUDITORIA pendente encontrada." }, 404, origin);
     const now = new Date().toISOString();
+    const task = await env.DB.prepare("SELECT id FROM tasks WHERE upper(title) LIKE 'AUDITORIA:%' AND attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?))) ORDER BY id ASC LIMIT 1").bind(MAX_TASK_ATTEMPTS, now, now).first();
+    if (!task) return json({ ok: false, message: "Nenhuma tarefa AUDITORIA vencida e elegível encontrada." }, 404, origin);
     const results = await executeStagingTasks(env.DB, now, task.id);
     const result = results.find(item => item.id === task.id) || { id: task.id, status: "not_processed" };
     return json({ ok: result.status === "completed", task: result }, result.status === "completed" ? 200 : 409, origin);
