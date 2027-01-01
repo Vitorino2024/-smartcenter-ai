@@ -68,18 +68,24 @@ class FakeD1 {
   async batch(statements) {
     const insert = statements[0], update = statements[1];
     const isExhausted = /'scheduler'/.test(insert.sql);
+    const isReview = /SET status = 'needs_review'/.test(update.sql);
     const isFailure = /SET status = '(failed|pending)'/.test(update.sql);
-    const taskId = isExhausted ? insert.values[5] : (isFailure ? update.values[0] : update.values[1]);
+    const taskId = isExhausted ? insert.values[5] : ((isFailure || isReview) ? update.values[0] : update.values[1]);
     const task = this.tasks.find(t=>t.id===taskId);
-    const token = isExhausted ? null : (isFailure ? update.values[1] : update.values[2]);
-    const checkTime = isExhausted ? insert.values[7] : (isFailure ? update.values[2] : update.values[3]);
+    const token = isExhausted || isReview ? null : (isFailure ? update.values[1] : update.values[2]);
+    const checkTime = isExhausted ? insert.values[7] : (isReview ? update.values[3] : (isFailure ? update.values[2] : update.values[3]));
     const eligible = isExhausted
       ? task?.status==='running' && task.attempt_count>=3 && (!task.lease_expires_at || task.lease_expires_at<=checkTime)
-      : task?.status==='running' && task.lease_token===token && task.lease_expires_at>checkTime;
+      : isReview
+        ? task?.attempt_count<3 && (task?.status==='pending' || (task?.status==='running' && (!task.lease_expires_at || task.lease_expires_at<=checkTime)))
+        : task?.status==='running' && task.lease_token===token && task.lease_expires_at>checkTime;
     if (!eligible) return [{meta:{changes:0}},{meta:{changes:0}}];
     if (isExhausted) {
       this.agentRuns.push({agent_name:'scheduler',task:insert.values[0],status:'failed',result:insert.values[1]});
       task.status='failed'; task.lease_expires_at=null; task.lease_token=null;
+    } else if (isReview) {
+      this.agentRuns.push({agent_name:'scheduler',task:insert.values[0],status:'needs_review',result:insert.values[1]});
+      task.status='needs_review'; task.lease_expires_at=null; task.lease_token=null;
     } else if (isFailure) {
       this.agentRuns.push({agent_name:insert.values[0],task:insert.values[1],status:'failed',result:insert.values[2]});
       task.status = update.sql.includes("SET status = 'pending'") ? 'pending' : 'failed'; task.lease_expires_at=null; task.lease_token=null;
@@ -112,13 +118,18 @@ test('executes audit tasks with task counts and auditor attribution', async () =
   assert.equal(JSON.parse(db.agentRuns[0].result).counts.tasks,9);
 });
 
-test('leaves unsupported commands pending without claiming or writing a run', async () => {
+test('moves unsupported commands to needs_review without claiming or retrying them', async () => {
   const db=new FakeD1([{id:3,title:'PUBLICAR CAMPANHA: agora'}]);
   const result=await executeStagingTasks(db,NOW);
-  assert.equal(result[0].status,'pending');
-  assert.equal(db.tasks[0].status,'pending');
+  assert.equal(result[0].status,'needs_review');
+  assert.equal(db.tasks[0].status,'needs_review');
+  assert.equal(db.tasks[0].attempt_count,0);
   assert.equal(db.claims,0);
-  assert.equal(db.agentRuns.length,0);
+  assert.equal(db.agentRuns.length,1);
+  assert.equal(db.agentRuns[0].status,'needs_review');
+  assert.match(db.agentRuns[0].result,/revisão manual/);
+  assert.deepEqual(await executeStagingTasks(db,NOW),[]);
+  assert.equal(db.agentRuns.length,1);
 });
 
 test('does not execute tasks scheduled in the future', async () => {
