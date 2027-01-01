@@ -64,7 +64,7 @@ test('login rejects a wrong password and issues a token for the right password',
 });
 test('data endpoints reject requests without a valid token', async () => {
   const {env}=makeEnv(); const {default:handler}=await worker();
-  const response=await handler.fetch(new Request('https://worker.example/api/data',{headers:{Origin:'https://vitorinovig.github.io'}}),env);
+  const response=await handler.fetch(new Request('https://worker.example/api/data',{headers:{Origin:'https://vitorino2024.github.io'}}),env);
   assert.equal(response.status,401);
 });
 test('API rejects unapproved browser origins', async () => {
@@ -74,20 +74,20 @@ test('API rejects unapproved browser origins', async () => {
 });
 test('API rejects unknown product models without writing to D1', async () => {
   const {env,calls}=makeEnv(); const {default:handler}=await worker(); const token=await login(handler,env);
-  const response=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorinovig.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'products',data:{name:'Test',price:10,product_type:'unknown'}})}),env);
+  const response=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'products',data:{name:'Test',price:10,product_type:'unknown'}})}),env);
   assert.equal(response.status,400);
   assert.equal(calls.filter(x=>x.method==='run').length,0);
 });
 test('API accepts valid dropshipping data and writes the expected record', async () => {
   const {env,calls}=makeEnv(); const {default:handler}=await worker(); const token=await login(handler,env);
-  const response=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorinovig.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'products',data:{name:'Product',price:29.9,product_type:'Dropshipping',supplier:'Supplier',supplier_country:'Germany',supplier_url:'https://supplier.example',cost:10,shipping_days_min:3,shipping_days_max:8,supplier_verified:1}})}),env);
+  const response=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'products',data:{name:'Product',price:29.9,product_type:'Dropshipping',supplier:'Supplier',supplier_country:'Germany',supplier_url:'https://supplier.example',cost:10,shipping_days_min:3,shipping_days_max:8,supplier_verified:1}})}),env);
   assert.equal(response.status,201);
   assert.equal((await response.json()).id,42);
   assert.equal(calls.filter(x=>x.method==='run').length,1);
 });
 test('API rejects dropshipping without supplier confirmation', async () => {
   const {env,calls}=makeEnv(); const {default:handler}=await worker(); const token=await login(handler,env);
-  const response=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorinovig.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'products',data:{name:'Product',price:29.9,product_type:'Dropshipping',supplier:'Supplier',supplier_country:'Germany',supplier_url:'https://supplier.example',cost:10,shipping_days_min:3,shipping_days_max:8,supplier_verified:0}})}),env);
+  const response=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'products',data:{name:'Product',price:29.9,product_type:'Dropshipping',supplier:'Supplier',supplier_country:'Germany',supplier_url:'https://supplier.example',cost:10,shipping_days_min:3,shipping_days_max:8,supplier_verified:0}})}),env);
   assert.equal(response.status,400);
   assert.equal(calls.filter(x=>x.method==='run').length,0);
 });
