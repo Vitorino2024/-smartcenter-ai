@@ -109,4 +109,3 @@ jobs:
           assert login_columns == {"ip_hash", "window_started_at", "attempts"}, login_columns
           print("PASS: additive repair preserves legacy task data and creates the expected login_attempts schema.")
           PY
-          PY
