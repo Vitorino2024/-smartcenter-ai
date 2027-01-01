@@ -327,7 +327,11 @@ function makeExecutingSchedulerEnv() {
               return { meta: { changes: 1 } };
             }
             if (sql.includes("INSERT INTO agent_runs")) {
-              runs.push({ agent_name: values[0], task: values[1], status: values[2], result: values[3] });
+              runs.push({
+                agent_name: values[0], task: values[1],
+                status: sql.includes("'completed'") ? "completed" : sql.includes("'failed'") ? "failed" : values[2],
+                result: sql.includes("SELECT ?, ?,") ? values[2] : values[3]
+              });
               return { meta: { changes: 1 } };
             }
             if (sql.startsWith("UPDATE tasks SET status = 'completed'")) {
