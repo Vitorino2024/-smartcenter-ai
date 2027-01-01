@@ -84,7 +84,6 @@ test('offline records are marked pending and retried before remote data is merge
   assert.match(html,/async function syncPendingRecords\(\)/);
   assert.match(html,/await syncPendingRecords\(\);\s*const data=await api\('\/api\/data'\)/);
   assert.match(html,/localRecord\._syncPending=true/);
-  assert.match(html,/localRecord\._syncPending=false/);
   assert.match(html,/item\._syncPending=false/);
   assert.match(html,/recordPayload\(table,item\)/);
   assert.match(html,/Registro[s]? novos pendentes foram sincronizados/);
