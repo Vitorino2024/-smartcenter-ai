@@ -73,4 +73,40 @@ jobs:
               assert info[column] == expected, f"{table}.{column}: expected default {expected}, got {info[column]}"
 
           print("PASS: staging D1 schema created in an isolated database; required columns and defaults verified.")
+
+      - name: Test additive repair against a legacy staging schema
+        run: |
+          python - <<'PY'
+          import pathlib
+          import sqlite3
+
+          migration = pathlib.Path("cloudflare/migrations/staging/0002_repair_existing_staging_schema.sql").read_text()
+          db = sqlite3.connect(":memory:")
+          db.execute("""
+            CREATE TABLE tasks (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              title TEXT NOT NULL,
+              description TEXT,
+              status TEXT DEFAULT 'pending',
+              scheduled_at TEXT,
+              executed_at TEXT,
+              created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+          """)
+          db.execute("INSERT INTO tasks (title, description) VALUES (?, ?)", ("AUDITORIA: preservar", "registro legado"))
+          db.commit()
+
+          db.executescript(migration)
+
+          columns = {row[1]: row for row in db.execute("PRAGMA table_info(tasks)")}
+          required = {"lease_expires_at", "lease_token", "attempt_count"}
+          assert required <= columns.keys(), f"tasks: missing {sorted(required - columns.keys())}"
+          assert columns["attempt_count"][3] == 1, "attempt_count must be NOT NULL"
+          assert columns["attempt_count"][4] == "0", "attempt_count default must be zero"
+          row = db.execute("SELECT title, description, status, attempt_count FROM tasks WHERE id = 1").fetchone()
+          assert row == ("AUDITORIA: preservar", "registro legado", "pending", 0), f"legacy row changed: {row}"
+          login_columns = {row[1] for row in db.execute("PRAGMA table_info(login_attempts)")}
+          assert login_columns == {"ip_hash", "window_started_at", "attempts"}, login_columns
+          print("PASS: additive repair preserves legacy task data and creates the expected login_attempts schema.")
+          PY
           PY
