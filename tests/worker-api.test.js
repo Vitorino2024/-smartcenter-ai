@@ -169,3 +169,22 @@ test('API rejects malformed client idempotency keys before writing', async () =>
   assert.equal(response.status,400);
   assert.equal(calls.filter(x=>x.method==='run').length,0);
 });
+
+test('API idempotency works for products, finance entries and suppliers', async () => {
+  const {env,records}=makeEnv(); const {default:handler}=await worker(); const token=await login(handler,env);
+  const cases=[
+    {table:'products',data:{client_id:'sync-product-0001',name:'Idempotent product',price:19.9,product_type:'Afiliado',affiliate_url:'https://shop.example/item'}},
+    {table:'finance_entries',data:{client_id:'sync-finance-0001',type:'expense',amount:3.5,description:'Idempotent expense',currency:'EUR'}},
+    {table:'suppliers',data:{client_id:'sync-supplier-0001',name:'Idempotent supplier',category:'General',country:'Italy',website:'https://supplier.example',unit_cost:3,shipping_days_min:2,shipping_days_max:5,rating:4}}
+  ];
+  for (const payload of cases) {
+    const send=()=>handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(payload)}),env);
+    const first=await send(); const firstBody=await first.json();
+    const second=await send(); const secondBody=await second.json();
+    assert.equal(first.status,201,payload.table);
+    assert.equal(second.status,201,payload.table);
+    assert.equal(firstBody.id,secondBody.id,payload.table);
+    assert.ok(records.has(payload.data.client_id),payload.table);
+  }
+  assert.equal(records.size,3);
+});
