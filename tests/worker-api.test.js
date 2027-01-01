@@ -254,3 +254,45 @@ test('login fails closed when the rate limiting service errors', async () => {
   const response=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','cf-connecting-ip':'203.0.113.10','content-type':'application/json'},body:JSON.stringify({password:env.APP_LOGIN_PASSWORD})}),env);
   assert.equal(response.status,503);
 });
+
+function makeSchedulerEnv() {
+  const calls = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        let values = [];
+        return {
+          bind(...args) { values = args; return this; },
+          async all() { calls.push({ sql, values, method: "all" }); return { results: [] }; },
+          async run() { calls.push({ sql, values, method: "run" }); return { meta: { changes: 1 } }; }
+        };
+      }
+    }
+  };
+  return { env, calls };
+}
+
+async function invokeScheduled(handler, env) {
+  const pending = [];
+  const ctx = { waitUntil(promise) { pending.push(promise); } };
+  await handler.scheduled({ scheduledTime: Date.parse("2027-01-01T12:00:00.000Z") }, env, ctx);
+  await Promise.all(pending);
+}
+
+test("main Worker scheduled handler invokes the tested executor and records its cycle", async () => {
+  const { env, calls } = makeSchedulerEnv();
+  const { default: handler } = await worker();
+  await invokeScheduled(handler, env);
+  assert.ok(calls.some(x => x.method === "all" && x.sql.includes("SELECT id, title, description, attempt_count FROM tasks")));
+  assert.ok(calls.some(x => x.method === "run" && x.sql.includes("INSERT INTO agent_runs") && x.values[0] === "scheduler"));
+});
+
+test("standalone staging Worker scheduled handler invokes its aligned executor", async () => {
+  const { env, calls } = makeSchedulerEnv();
+  const source = fs.readFileSync(path.join(__dirname, "..", "cloudflare", "staging-worker-v7.js"), "utf8");
+  const { default: handler } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+  await invokeScheduled(handler, env);
+  assert.ok(calls.some(x => x.method === "all" && x.sql.includes("SELECT id, title, description, attempt_count FROM tasks")));
+  assert.ok(calls.some(x => x.method === "run" && x.sql.includes("INSERT INTO agent_runs") && x.values[0] === "scheduler"));
+});
+
