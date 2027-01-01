@@ -57,7 +57,13 @@ class FakeDB {
             const token = values[values.length - 2];
             const now = values[values.length - 1];
             const t = db.tasks.find(x => x.id === id);
-            if (sql.includes("attempt_count >= ?")) {
+            if (sql.includes("'needs_review'")) {
+              const reviewId = values[5], maxAttempts = values[6], reviewNow = values[7];
+              const reviewTask = db.tasks.find(x => x.id === reviewId);
+              allowed = Boolean(reviewTask && reviewTask.attempt_count < maxAttempts &&
+                (reviewTask.status === "pending" || (reviewTask.status === "running" &&
+                  (reviewTask.lease_expires_at == null || reviewTask.lease_expires_at <= reviewNow))));
+            } else if (sql.includes("attempt_count >= ?")) {
               allowed = Boolean(t && t.status === "running" && t.attempt_count >= values[values.length - 2] &&
                 (t.lease_expires_at == null || t.lease_expires_at <= now));
             } else {
