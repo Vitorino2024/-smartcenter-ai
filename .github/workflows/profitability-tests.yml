@@ -4,6 +4,8 @@ on:
     paths:
       - 'index.html'
       - 'profitability.js'
+      - 'product-validation.js'
+      - 'sw.js'
       - 'tests/**'
       - '.github/workflows/profitability-tests.yml'
   push:
