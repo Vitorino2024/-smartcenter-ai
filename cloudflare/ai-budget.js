@@ -65,23 +65,25 @@ export async function reserveAiBudget(DB, { reservationId, monthKey, amountMicro
 /** Releases a reservation after a failed/aborted provider request. */
 export async function releaseAiBudget(DB, { reservationId, now }) {
   if (!validId(reservationId) || typeof now !== "string") throw new TypeError("Invalid AI budget release.");
-  const result = await DB.prepare(`
-    UPDATE ai_budget_months
-    SET reserved_microusd = reserved_microusd - (
-      SELECT amount_microusd FROM ai_budget_reservations
-      WHERE reservation_id = ? AND status = 'reserved' AND month_key = ai_budget_months.month_key
-    ), updated_at = ?
-    WHERE EXISTS (
-      SELECT 1 FROM ai_budget_reservations
-      WHERE reservation_id = ? AND status = 'reserved' AND month_key = ai_budget_months.month_key
-    )
-  `).bind(reservationId, now, reservationId).run();
-  if (!(result.meta?.changes > 0)) return { released: false };
-  const changed = await DB.prepare(`
-    UPDATE ai_budget_reservations SET status = 'released', settled_at = ?
-    WHERE reservation_id = ? AND status = 'reserved'
-  `).bind(now, reservationId).run();
-  if (!(changed.meta?.changes > 0)) throw new Error("Reservation release state mismatch.");
+  const results = await DB.batch([
+    DB.prepare(`
+      UPDATE ai_budget_months
+      SET reserved_microusd = reserved_microusd - (
+        SELECT amount_microusd FROM ai_budget_reservations
+        WHERE reservation_id = ? AND status = 'reserved' AND month_key = ai_budget_months.month_key
+      ), updated_at = ?
+      WHERE EXISTS (
+        SELECT 1 FROM ai_budget_reservations
+        WHERE reservation_id = ? AND status = 'reserved' AND month_key = ai_budget_months.month_key
+      )
+    `).bind(reservationId, now, reservationId),
+    DB.prepare(`
+      UPDATE ai_budget_reservations SET status = 'released', settled_at = ?
+      WHERE reservation_id = ? AND status = 'reserved'
+    `).bind(now, reservationId)
+  ]);
+  if (!(results?.[0]?.meta?.changes > 0)) return { released: false };
+  if (!(results?.[1]?.meta?.changes > 0)) throw new Error("Reservation release state mismatch.");
   return { released: true };
 }
 
