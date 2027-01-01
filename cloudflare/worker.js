@@ -1,3 +1,4 @@
+import { executeStagingTasks } from "./task-executor.js";
 /** SmartCenter AI Worker v6 — authenticated D1 API foundation.
  * Required Cloudflare configuration:
  *   D1 binding: DB
@@ -205,10 +206,12 @@ export default {
   },
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
-      const now = new Date(controller.scheduledTime || Date.now()).toISOString();
+      const startedAt = new Date(controller.scheduledTime || Date.now()).toISOString();
+      const results = await executeStagingTasks(env.DB, startedAt);
+      const finishedAt = new Date().toISOString();
       await env.DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) VALUES (?,?,?,?,?,?,?)")
-        .bind("scheduler", "Verificação de gatilho Cron", "received",
-          "Gatilho recebido. Nenhum agente ou ação externa foi executado nesta versão.", now, now, now).run();
+        .bind("scheduler", "Ciclo de tarefas determinístico", "completed",
+          JSON.stringify({ processed: results.length, results }), startedAt, finishedAt, finishedAt).run();
     })());
   }
 };
