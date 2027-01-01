@@ -67,7 +67,7 @@ class FakeD1 {
   }
   async batch(statements) {
     const insert = statements[0], update = statements[1];
-    const isExhausted = /'scheduler'/.test(insert.sql);
+    const isExhausted = /attempt_count >= \?/.test(insert.sql);
     const isReview = /SET status = 'needs_review'/.test(update.sql);
     const isFailure = /SET status = '(failed|pending)'/.test(update.sql);
     const taskId = isExhausted ? insert.values[5] : ((isFailure || isReview) ? update.values[0] : update.values[1]);
