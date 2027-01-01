@@ -23,7 +23,7 @@ Date: 2027-01-01
 - The Worker imports the deterministic executor from `cloudflare/task-executor.js` and invokes it from `scheduled()`.
 - Migration `0006_task_execution_leases.sql` adds `attempt_count`, `lease_expires_at`, and `lease_token` to tasks, plus an eligibility index. It must be applied after migrations 0002–0005 on a backed-up staging database.
 - Only task titles beginning with `RELATORIO:` or `AUDITORIA:` are executed. Unknown task titles remain pending for manual review.
-- The executor limits each cycle to five tasks, uses five-minute leases, and stops after three attempts. Lease-token checks gate finalization.
+- The executor limits each cycle to five tasks, uses five-minute leases, and stops after three attempts. Transient execution errors return a task to `pending` while attempts remain; the third failed attempt becomes `failed` for manual review. Lease-token checks gate finalization.
 - The current deterministic actions only count existing D1 records. They do not call paid AI APIs, browse external sources, publish campaigns, send messages, buy products, or move money.
 - The executor has not been validated against live Cloudflare D1 or a real Cron Trigger. Do not deploy or enable Cron until staging migration and integration tests are approved and completed.
 
