@@ -42,6 +42,7 @@ batch(
 assert db.execute("SELECT reserved_microusd FROM ai_budget_months").fetchone()[0] == 0
 
 # A failed first settlement update must prevent both state transition and usage event.
+db.execute("UPDATE ai_budget_months SET reserved_microusd=reserved_microusd+3_000_000 WHERE month_key='2027-01'")
 db.execute("INSERT INTO ai_budget_reservations VALUES (?, ?, ?, 'reserved', ?, NULL)", ("reserve03", "2027-01", 3_000_000, "now"))
 batch(
     ("UPDATE ai_budget_months SET reserved_microusd=reserved_microusd-?, spent_microusd=spent_microusd+?, updated_at=? WHERE month_key=? AND reserved_microusd>=? AND spent_microusd+?<=budget_microusd AND EXISTS (SELECT 1 FROM ai_budget_reservations WHERE reservation_id=? AND month_key=? AND status='reserved')", (3_000_000, 2_000_000, "now", "2027-01", 3_000_000, 2_000_000, "reserve03", "2027-01")),
