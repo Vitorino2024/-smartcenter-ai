@@ -370,7 +370,7 @@ test("standalone staging Worker executes an eligible audit task through schedule
   assert.equal(task.status, "completed");
   assert.equal(task.attempt_count, 1);
   assert.equal(task.lease_token, null);
-  assert.ok(runs.some(run => run.agent_name === "auditor" && run.status === "completed"));
+  assert.ok(runs.some(run => run.agent_name === "auditor" && run.status === "completed"), JSON.stringify({ task, runs, calls: calls.map(call => ({ method: call.method, sql: call.sql, values: call.values })) }));
   assert.ok(calls.some(call => call.method === "run" && call.sql.includes("Ciclo de tarefas de homologação")));
 });
 
