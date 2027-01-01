@@ -21,6 +21,7 @@ class FakeD1 {
     const db = this;
     let values = [];
     return {
+      sql,
       values: [],
       bind(...args) { values = args; this.values = args; return this; },
       async all() {
