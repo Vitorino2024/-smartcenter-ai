@@ -113,7 +113,7 @@ async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskI
   const eligibleSql = "attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))";
   const pending = onlyTaskId === null
     ? await DB.prepare(`SELECT id, title, description FROM tasks WHERE ${eligibleSql} ORDER BY id ASC LIMIT ?`)
-        .bind(MAX_TASK_ATTEMPTS, now, MAX_TASKS_PER_RUN).all()
+        .bind(MAX_TASK_ATTEMPTS, now, now, MAX_TASKS_PER_RUN).all()
     : await DB.prepare(`SELECT id, title, description FROM tasks WHERE id = ? AND ${eligibleSql}`)
         .bind(onlyTaskId, MAX_TASK_ATTEMPTS, now, now).all();
   for (const task of pending.results || []) {
