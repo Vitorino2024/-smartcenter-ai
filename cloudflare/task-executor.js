@@ -2,7 +2,7 @@
  * SmartCenter AI — deterministic staging task executor.
  * No external network, no paid AI, no publishing, no financial actions.
  * Supported task titles: RELATORIO: ... and AUDITORIA: ...
- * Unknown tasks remain pending for manual review.
+ * Unknown tasks are moved to needs_review and never retried automatically.
  */
 const MAX_TASKS_PER_RUN = 5;
 const TASK_LEASE_MS = 5 * 60 * 1000;
@@ -47,7 +47,18 @@ export async function executeStagingTasks(DB, now = new Date().toISOString(), on
     const kind = title.toUpperCase().startsWith("RELATORIO:") ? "report"
       : title.toUpperCase().startsWith("AUDITORIA:") ? "audit" : null;
     if (!kind) {
-      results.push({ id: task.id, status: "pending", reason: "Comando fora da lista permitida; requer revisão." });
+      const reason = "Comando fora da lista permitida; requer revisão manual.";
+      const reviewed = await DB.batch([
+        DB.prepare(
+          "INSERT INTO agent_runs (agent_name, task, status, result, started_at, finished_at, created_at) SELECT 'scheduler', ?, 'needs_review', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ? AND attempt_count < ? AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?))))"
+        ).bind(title, reason, now, now, now, task.id, MAX_TASK_ATTEMPTS, now),
+        DB.prepare(
+          "UPDATE tasks SET status = 'needs_review', lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))"
+        ).bind(task.id, MAX_TASK_ATTEMPTS, now, now)
+      ]);
+      results.push(reviewed?.[1]?.meta?.changes > 0
+        ? { id: task.id, status: "needs_review", reason }
+        : { id: task.id, status: "skipped", reason: "Tarefa alterada por outra execução; nenhuma mudança aplicada." });
       continue;
     }
 
