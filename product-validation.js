@@ -32,7 +32,7 @@
       result.shippingMax = Number(x.shippingMax);
       result.returnPolicy = String(x.returnPolicy || '').trim();
       result.supplierVerified = x.supplierVerified === true;
-      if (!text(result.supplier,180) || !amount(result.cost) || !text(result.supplierCountry,80) || !/^https:\/\//i.test(result.supplierUrl) || !Number.isInteger(result.shippingMin) || !Number.isInteger(result.shippingMax) || result.shippingMin < 1 || result.shippingMax < result.shippingMin || result.shippingMax > 365) throw new TypeError('Para dropshipping, informe fornecedor, custo, país, URL HTTPS e prazo válido (máximo maior ou igual ao mínimo).');
+      if (x.cost === '' || x.cost == null || !text(result.supplier,180) || !amount(result.cost) || !text(result.supplierCountry,80) || !/^https:\/\//i.test(result.supplierUrl) || !Number.isInteger(result.shippingMin) || !Number.isInteger(result.shippingMax) || result.shippingMin < 1 || result.shippingMax < result.shippingMin || result.shippingMax > 365) throw new TypeError('Para dropshipping, informe fornecedor, custo, país, URL HTTPS e prazo válido (máximo maior ou igual ao mínimo).');
       if (!result.supplierVerified) throw new TypeError('Antes de cadastrar, confirme que verificou fornecedor, produto, prazo e condições.');
     } else {
       throw new TypeError('Modelo comercial inválido.');
@@ -42,7 +42,7 @@
   function validateSupplier(input) {
     const x = input || {};
     const result = { name: String(x.name || '').trim(), category: String(x.category || '').trim(), country: String(x.country || '').trim(), website: String(x.website || '').trim(), cost: Number(x.cost), shippingMin: Number(x.shippingMin), shippingMax: Number(x.shippingMax), rating: x.rating === '' || x.rating == null ? 0 : Number(x.rating), notes: String(x.notes || '').trim(), checked: x.checked === true };
-    if (!text(result.name,180) || !text(result.category,120) || !text(result.country,80) || !/^https:\/\//i.test(result.website) || !amount(result.cost) || !Number.isInteger(result.shippingMin) || !Number.isInteger(result.shippingMax) || result.shippingMin < 1 || result.shippingMax < result.shippingMin || result.shippingMax > 365 || !Number.isFinite(result.rating) || result.rating < 0 || result.rating > 5) throw new TypeError('Confira nome, categoria, país, site HTTPS, custo, prazo e avaliação (0 a 5).');
+    if (x.cost === '' || x.cost == null || !text(result.name,180) || !text(result.category,120) || !text(result.country,80) || !/^https:\/\//i.test(result.website) || !amount(result.cost) || !Number.isInteger(result.shippingMin) || !Number.isInteger(result.shippingMax) || result.shippingMin < 1 || result.shippingMax < result.shippingMin || result.shippingMax > 365 || !Number.isFinite(result.rating) || result.rating < 0 || result.rating > 5) throw new TypeError('Confira nome, categoria, país, site HTTPS, custo, prazo e avaliação (0 a 5).');
     return result;
   }
   return { validateProduct, validateSupplier };
