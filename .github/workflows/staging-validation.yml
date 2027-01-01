@@ -38,6 +38,10 @@ jobs:
         run: node --check --input-type=module < cloudflare/task-executor.js
       - name: Check integrated staging Worker syntax
         run: node --check --input-type=module < cloudflare/staging-worker-v7.js
+      - name: Check AI budget ledger syntax
+        run: node --check --input-type=module < cloudflare/ai-budget.js
+      - name: Test AI budget ledger SQL guards
+        run: python scripts/test-ai-budget-ledger.py
       - name: Test staging task executor behavior
         run: node --experimental-default-type=module scripts/test-task-executor.mjs
       - name: Validate staging D1 schema in an isolated SQLite database
