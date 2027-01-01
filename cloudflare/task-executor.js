@@ -39,7 +39,7 @@ export async function executeStagingTasks(DB, now = new Date().toISOString(), on
   const pending = onlyTaskId === null
     ? await DB.prepare(`SELECT id, title, description, attempt_count FROM tasks WHERE ${eligibleSql} ORDER BY id ASC LIMIT ?`)
         .bind(MAX_TASK_ATTEMPTS, now, now, MAX_TASKS_PER_RUN).all()
-    : await DB.prepare(`SELECT id, title, description FROM tasks WHERE id = ? AND ${eligibleSql}`)
+    : await DB.prepare(`SELECT id, title, description, attempt_count FROM tasks WHERE id = ? AND ${eligibleSql}`)
         .bind(onlyTaskId, MAX_TASK_ATTEMPTS, now, now).all();
 
   for (const task of pending.results || []) {
