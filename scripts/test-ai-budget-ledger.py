@@ -41,9 +41,19 @@ batch(
 )
 assert db.execute("SELECT reserved_microusd FROM ai_budget_months").fetchone()[0] == 0
 
-# A failed first settlement update must prevent both state transition and usage event.
-db.execute("UPDATE ai_budget_months SET reserved_microusd=reserved_microusd+3_000_000 WHERE month_key='2027-01'")
+# A failed first settlement update must prevent state transition and usage event.
 db.execute("INSERT INTO ai_budget_reservations VALUES (?, ?, ?, 'reserved', ?, NULL)", ("reserve03", "2027-01", 3_000_000, "now"))
+batch(
+    ("UPDATE ai_budget_months SET reserved_microusd=reserved_microusd-?, spent_microusd=spent_microusd+?, updated_at=? WHERE month_key=? AND reserved_microusd>=? AND spent_microusd+?<=budget_microusd AND EXISTS (SELECT 1 FROM ai_budget_reservations WHERE reservation_id=? AND month_key=? AND status='reserved')", (3_000_000, 2_000_000, "now", "2027-01", 3_000_000, 2_000_000, "reserve03", "2027-01")),
+    ("UPDATE ai_budget_reservations SET status='settled', settled_at=? WHERE reservation_id=? AND status='reserved' AND changes()=1", ("now", "reserve03")),
+    ("INSERT INTO ai_usage_events (reservation_id,month_key,model,input_tokens,output_tokens,cost_microusd,created_at) SELECT ?,?,?,?,?,?,? WHERE changes()=1", ("reserve03", "2027-01", "test-model", 10, 5, 2_000_000, "now")),
+)
+assert db.execute("SELECT status FROM ai_budget_reservations WHERE reservation_id='reserve03'").fetchone()[0] == "reserved"
+assert db.execute("SELECT spent_microusd,reserved_microusd FROM ai_budget_months").fetchone() == (0, 0)
+assert db.execute("SELECT COUNT(*) FROM ai_usage_events").fetchone()[0] == 0
+
+# Successful settlement updates the month, reservation and usage event exactly once.
+db.execute("UPDATE ai_budget_months SET reserved_microusd=reserved_microusd+3_000_000 WHERE month_key='2027-01'")
 batch(
     ("UPDATE ai_budget_months SET reserved_microusd=reserved_microusd-?, spent_microusd=spent_microusd+?, updated_at=? WHERE month_key=? AND reserved_microusd>=? AND spent_microusd+?<=budget_microusd AND EXISTS (SELECT 1 FROM ai_budget_reservations WHERE reservation_id=? AND month_key=? AND status='reserved')", (3_000_000, 2_000_000, "now", "2027-01", 3_000_000, 2_000_000, "reserve03", "2027-01")),
     ("UPDATE ai_budget_reservations SET status='settled', settled_at=? WHERE reservation_id=? AND status='reserved' AND changes()=1", ("now", "reserve03")),
