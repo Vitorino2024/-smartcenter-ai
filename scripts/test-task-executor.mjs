@@ -20,7 +20,7 @@ class FakeDB {
           return { results: db.tasks.filter(t => t.status === "running" && t.attempt_count >= values[0] &&
             (t.lease_expires_at == null || t.lease_expires_at <= values[1])).slice(0, values[2]) };
         }
-        if (sql.includes("SELECT id, title, description FROM tasks")) {
+        if (sql.includes("SELECT id, title, description, attempt_count FROM tasks")) {
           const onlyId = sql.includes("WHERE id = ?");
           const offset = onlyId ? 1 : 0;
           const rows = db.tasks.filter(t => (!onlyId || t.id === values[0]) &&
@@ -82,14 +82,14 @@ class FakeDB {
           if (ok) { t.status = "completed"; t.executed_at = values[0]; t.lease_expires_at = null; t.lease_token = null; }
           return { meta: { changes: ok ? 1 : 0 } };
         }
-        if (sql.startsWith("UPDATE tasks SET status = 'failed'")) {
+        if (/^UPDATE tasks SET status = '(failed|pending)'/.test(sql)) {
           const exhausted = sql.includes("attempt_count >=");
           const t = db.tasks.find(x => x.id === values[0]);
           const ok = exhausted
             ? Boolean(t && t.status === "running" && t.attempt_count >= values[1] &&
               (t.lease_expires_at == null || t.lease_expires_at <= values[2]))
             : Boolean(t && t.status === "running" && t.lease_token === values[1] && t.lease_expires_at > values[2]);
-          if (ok) { t.status = "failed"; t.lease_expires_at = null; t.lease_token = null; }
+          if (ok) { t.status = sql.includes("SET status = 'pending'") ? "pending" : "failed"; t.lease_expires_at = null; t.lease_token = null; }
           return { meta: { changes: ok ? 1 : 0 } };
         }
         throw new Error("Comando run não reconhecido: " + sql);
@@ -138,8 +138,9 @@ console.log("PASS: duas execuções concorrentes não duplicaram a tarefa.");
 const failingLog = new FakeDB([{ id: 5, title: "AUDITORIA: falha no histórico", description: "" }]);
 failingLog.failCompletedLog = true;
 const failed = await executeStagingTasks(failingLog, "2026-12-20T12:00:00.000Z");
-assert.equal(failed[0].status, "failed");
-assert.equal(failingLog.tasks[0].status, "failed");
+assert.equal(failed[0].status, "retry_scheduled");
+assert.equal(failingLog.tasks[0].status, "pending");
+assert.equal(failingLog.tasks[0].attempt_count, 1);
 assert.equal(failingLog.runs.some(run => run.status === "completed"), false);
 assert.equal(failingLog.runs.some(run => run.status === "failed"), true);
 console.log("PASS: falha ao gravar histórico não deixa tarefa marcada como concluída.");
