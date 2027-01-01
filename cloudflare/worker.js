@@ -7,7 +7,7 @@
  */
 const ALLOWED_ORIGIN = "https://vitorino2024.github.io";
 const SESSION_SECONDS = 8 * 60 * 60;
-const TABLES = new Set(["products", "tasks", "research_items", "campaigns", "finance_entries"]);
+const TABLES = new Set(["products", "tasks", "research_items", "campaigns", "finance_entries", "suppliers"]);
 const json = (data, status = 200, origin = "") => {
   const headers = {
     "content-type": "application/json; charset=utf-8",
@@ -155,6 +155,16 @@ async function handle(request, env) {
       if (!validText(data.name, 180)) return json({ error: "Campaign name is required" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO campaigns (name,channel,content,status,created_at) VALUES (?,?,?,?,?)")
         .bind(data.name.trim(), String(data.channel || "draft").slice(0,80), String(data.content || "").slice(0,4000), "draft", now).run();
+    } else if (table === "suppliers") {
+      const minDays = Number(data.shipping_days_min);
+      const maxDays = Number(data.shipping_days_max);
+      const rating = data.rating === undefined || data.rating === null || data.rating === "" ? 0 : Number(data.rating);
+      const website = String(data.website || "").trim();
+      const unitCost = Number(data.unit_cost);
+      if (!validText(data.name,180) || !validText(data.category,120) || !validText(data.country,80) || !/^https:\/\//i.test(website) || !Number.isFinite(unitCost) || unitCost < 0 || unitCost > 100000000 || !Number.isInteger(minDays) || !Number.isInteger(maxDays) || minDays < 1 || maxDays < minDays || maxDays > 365 || !Number.isFinite(rating) || rating < 0 || rating > 5)
+        return json({ error: "Supplier details, HTTPS website, cost, delivery window or rating are invalid" }, 400, origin);
+      result = await env.DB.prepare("INSERT INTO suppliers (name,category,country,website,unit_cost,shipping_days_min,shipping_days_max,rating,notes,user_checked,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(data.name.trim(), data.category.trim(), data.country.trim(), website.slice(0,1000), unitCost, minDays, maxDays, rating, String(data.notes || "").trim().slice(0,1000), data.user_checked === true || data.user_checked === 1 ? 1 : 0, now).run();
     } else {
       if (!validText(data.type, 40) || !validAmount(data.amount))
         return json({ error: "Finance type and valid amount are required" }, 400, origin);
