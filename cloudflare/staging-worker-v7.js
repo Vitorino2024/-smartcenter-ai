@@ -227,6 +227,30 @@ async function handle(request, env) {
   if (path.startsWith("/api/") && !(await authorized(request, env)))
     return json({ error: "Authentication required" }, 401, origin);
 
+  if (path === "/api/ai/status" && request.method === "GET") {
+    const budget = Number(env.AI_MONTHLY_BUDGET_USD || 0);
+    const inputRate = Number(env.AI_INPUT_USD_PER_1M);
+    const outputRate = Number(env.AI_OUTPUT_USD_PER_1M);
+    const configured = Boolean(
+      env.OPENAI_API_KEY &&
+      env.OPENAI_MODEL &&
+      Number.isFinite(budget) && budget > 0 &&
+      Number.isFinite(inputRate) && inputRate > 0 &&
+      Number.isFinite(outputRate) && outputRate > 0
+    );
+    return json({
+      provider: "openai",
+      enabled: env.AI_ENABLED === "true" && configured,
+      ready: configured,
+      keyConfigured: Boolean(env.OPENAI_API_KEY),
+      modelConfigured: Boolean(env.OPENAI_MODEL),
+      budgetConfigured: Number.isFinite(budget) && budget > 0,
+      pricingConfigured: Number.isFinite(inputRate) && inputRate > 0 && Number.isFinite(outputRate) && outputRate > 0,
+      monthlyBudgetUsd: Number.isFinite(budget) && budget > 0 ? budget : 0,
+      spending: "not_connected",
+      note: "Status only. No OpenAI request is made and no credits are consumed."
+    }, 200, origin);
+  }
   if (path === "/api/run-audit-once" && request.method === "POST") {
     const now = new Date().toISOString();
     const task = await env.DB.prepare("SELECT id FROM tasks WHERE upper(title) LIKE 'AUDITORIA:%' AND attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?))) ORDER BY id ASC LIMIT 1").bind(MAX_TASK_ATTEMPTS, now, now).first();
