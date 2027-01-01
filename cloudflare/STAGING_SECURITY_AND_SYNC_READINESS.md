@@ -20,9 +20,12 @@ Date: 2027-01-01
 - Automated tests use a mocked D1 implementation; they do not prove real network interruption behavior, browser storage behavior, or concurrent requests against remote D1.
 
 ### Scheduler
-- The current staging worker's scheduled() handler only writes a scheduler-trigger receipt to agent_runs.
-- It does not claim, lease, execute, retry, or complete rows in tasks.
-- Therefore, a Cron Trigger would currently create receipt records only; it would not run queued tasks. Do not describe this as an operational task scheduler.
+- The Worker imports the deterministic executor from `cloudflare/task-executor.js` and invokes it from `scheduled()`.
+- Migration `0006_task_execution_leases.sql` adds `attempt_count`, `lease_expires_at`, and `lease_token` to tasks, plus an eligibility index. It must be applied after migrations 0002–0005 on a backed-up staging database.
+- Only task titles beginning with `RELATORIO:` or `AUDITORIA:` are executed. Unknown task titles remain pending for manual review.
+- The executor limits each cycle to five tasks, uses five-minute leases, and stops after three attempts. Lease-token checks gate finalization.
+- The current deterministic actions only count existing D1 records. They do not call paid AI APIs, browse external sources, publish campaigns, send messages, buy products, or move money.
+- The executor has not been validated against live Cloudflare D1 or a real Cron Trigger. Do not deploy or enable Cron until staging migration and integration tests are approved and completed.
 
 ## Safe staging validation sequence
 
