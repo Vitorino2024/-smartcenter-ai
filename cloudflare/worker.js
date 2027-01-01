@@ -120,7 +120,9 @@ async function handle(request, env) {
     if (table === "products") {
       if (!validText(data.name, 180) || !validAmount(data.price))
         return json({ error: "Product name and valid price are required" }, 400, origin);
-      const productType = ["Loja própria", "Dropshipping"].includes(data.product_type) ? data.product_type : "Afiliado";
+      const productType = data.product_type === undefined || data.product_type === null || data.product_type === "" ? "Afiliado" : data.product_type;
+      if (!["Afiliado", "Loja própria", "Dropshipping"].includes(productType))
+        return json({ error: "Unsupported product business model" }, 400, origin);
       const sourceUrl = String(data.source_url || "").slice(0,1000);
       const affiliateUrl = String(data.affiliate_url || "").slice(0,1000);
       const sku = String(data.sku || "").trim().slice(0,80);
