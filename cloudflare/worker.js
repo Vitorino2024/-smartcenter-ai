@@ -120,9 +120,20 @@ async function handle(request, env) {
     if (table === "products") {
       if (!validText(data.name, 180) || !validAmount(data.price))
         return json({ error: "Product name and valid price are required" }, 400, origin);
-      result = await env.DB.prepare("INSERT INTO products (name,country,category,price,source_url,affiliate_url,status,created_at) VALUES (?,?,?,?,?,?,?,?)")
-        .bind(data.name.trim(), String(data.country || "Global").slice(0,80), String(data.category || "General").slice(0,100),
-          Number(data.price), String(data.source_url || "").slice(0,1000), String(data.affiliate_url || "").slice(0,1000), "new", now).run();
+      const productType = data.product_type === "Loja própria" ? "Loja própria" : "Afiliado";
+      const sourceUrl = String(data.source_url || "").slice(0,1000);
+      const affiliateUrl = String(data.affiliate_url || "").slice(0,1000);
+      const sku = String(data.sku || "").trim().slice(0,80);
+      const cost = data.cost === undefined || data.cost === null || data.cost === "" ? 0 : Number(data.cost);
+      const stock = data.stock === undefined || data.stock === null || data.stock === "" ? 0 : Number(data.stock);
+      if (!Number.isFinite(cost) || cost < 0 || cost > 100000000 || !Number.isInteger(stock) || stock < 0 || stock > 2147483647)
+        return json({ error: "Invalid own-store cost or stock" }, 400, origin);
+      if (productType === "Afiliado" && !/^https?:\\/\\//i.test(affiliateUrl))
+        return json({ error: "A valid affiliate URL is required" }, 400, origin);
+      result = await env.DB.prepare("INSERT INTO products (name,country,category,product_type,price,source_url,affiliate_url,sku,cost,stock,supplier,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(data.name.trim(), String(data.country || "Global").slice(0,80), String(data.category || productType).slice(0,100),
+          productType, Number(data.price), sourceUrl, affiliateUrl, sku, cost, stock,
+          String(data.supplier || "").trim().slice(0,180), "new", now).run();
     } else if (table === "tasks") {
       if (!validText(data.title, 180)) return json({ error: "Task title is required" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO tasks (title,description,status,scheduled_at,created_at) VALUES (?,?,?,?,?)")
