@@ -41,6 +41,7 @@ test('rejeita dropshipping sem confirmação, HTTPS ou prazo coerente', () => {
   assert.throws(()=>validateProduct({...base,supplierVerified:false}),/confirme que verificou/);
   assert.throws(()=>validateProduct({...base,supplierUrl:'http://supplier.example'}),/prazo válido/);
   assert.throws(()=>validateProduct({...base,shippingMin:'9',shippingMax:'8'}),/prazo válido/);
+  assert.throws(()=>validateProduct({...base,cost:''}),/prazo válido/);
 });
 test('rejeita nome, preço e tipo comercial inválidos', () => {
   assert.throws(()=>validateProduct({...common,name:'',type:'Afiliado',url:'https://example.com'}));
@@ -57,6 +58,7 @@ test('rejeita site HTTP, janela inválida e avaliação fora do intervalo', () =
   assert.throws(()=>validateSupplier({...base,website:'http://supplier.example'}));
   assert.throws(()=>validateSupplier({...base,shippingMin:'8',shippingMax:'7'}));
   assert.throws(()=>validateSupplier({...base,rating:'5.1'}));
+  assert.throws(()=>validateSupplier({...base,cost:''}));
 });
 test('interface carrega o módulo e usa as validações partilhadas', () => {
   const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
