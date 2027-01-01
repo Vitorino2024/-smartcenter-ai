@@ -123,8 +123,8 @@ async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskI
     if (!kind) {
       const reason = "Comando fora da lista permitida; requer revisão manual.";
       const reviewed = await DB.batch([
-        DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) SELECT 'scheduler', ?, 'needs_review', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ? AND attempt_count < ? AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?))))")
-          .bind(title, reason, now, now, now, task.id, MAX_TASK_ATTEMPTS, now),
+        DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) SELECT 'scheduler', ?, 'needs_review', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ? AND attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?))))")
+          .bind(title, reason, now, now, now, task.id, MAX_TASK_ATTEMPTS, now, now),
         DB.prepare("UPDATE tasks SET status = 'needs_review', lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))")
           .bind(task.id, MAX_TASK_ATTEMPTS, now, now)
       ]);
