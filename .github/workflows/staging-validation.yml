@@ -18,6 +18,8 @@ on:
       - "staging-panel.html"
       - "scripts/validate-staging.mjs"
       - "scripts/test-task-executor.mjs"
+      - "scripts/check-task-executor-parity.mjs"
+      - "cloudflare/worker.js"
       - "cloudflare/task-executor.js"
       - "cloudflare/staging-worker-v7.js"
       - "cloudflare/migrations/staging/**"
