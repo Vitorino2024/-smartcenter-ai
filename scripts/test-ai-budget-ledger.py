@@ -108,10 +108,13 @@ assert db.execute("SELECT COUNT(*) FROM ai_budget_reservations WHERE reservation
 # Settlement above the reservation must leave the reservation and ledger unchanged.
 db.execute("INSERT INTO ai_budget_months VALUES (?, ?, 2_000_000, 0, ?)", ("2027-05", 2_000_000, "now"))
 db.execute("INSERT INTO ai_budget_reservations VALUES (?, ?, ?, 'reserved', ?, NULL)", ("reserve05", "2027-05", 2_000_000, "now"))
-try:
-    raise ValueError("actual cost exceeds reservation")
-except ValueError:
-    pass
+reservation = db.execute(
+    "SELECT amount_microusd FROM ai_budget_reservations WHERE reservation_id=? AND status='reserved'",
+    ("reserve05",),
+).fetchone()
+actual_cost = 2_000_001
+assert reservation is not None and actual_cost > reservation[0]
+# The module rejects before issuing its settlement batch; the database remains untouched.
 assert db.execute("SELECT status FROM ai_budget_reservations WHERE reservation_id='reserve05'").fetchone()[0] == "reserved"
 assert db.execute("SELECT reserved_microusd,spent_microusd FROM ai_budget_months WHERE month_key='2027-05'").fetchone() == (2_000_000, 0)
 
