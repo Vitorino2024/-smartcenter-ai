@@ -78,17 +78,20 @@ async function api(path,options={}){const headers={'content-type':'application/j
 function backendMessage(message){if(el('backendLog'))el('backendLog').textContent=message}
 function normalizeRemote(data){return {products:(data.products||[]).map(p=>({id:p.id,name:p.name,price:Number(p.price||0),type:p.product_type||(p.category==='Loja própria'?'Loja própria':p.affiliate_url?'Afiliado':'Loja própria'),country:p.country||'Global',url:p.affiliate_url||p.source_url||'',sku:p.sku||'',cost:Number(p.cost||0),stock:Number(p.stock||0),supplier:p.supplier||'',supplierCountry:p.supplier_country||'',supplierUrl:p.supplier_url||'',shippingMin:Number(p.shipping_days_min||0),shippingMax:Number(p.shipping_days_max||0),returnPolicy:p.return_policy||'',supplierVerified:Boolean(p.supplier_verified),created:p.created_at||new Date().toISOString(),category:p.category||'General'})),tasks:(data.tasks||[]).map(t=>({id:t.id,title:t.title,command:t.description||t.title,created:t.created_at||new Date().toISOString(),status:t.status||'pending'})),finance:(data.finance_entries||[]).map(x=>({id:x.id,type:x.type,value:Number(x.amount||0),note:x.description||'',created:x.entry_date||new Date().toISOString()})),suppliers:(data.suppliers||[]).map(s=>({id:s.id,name:s.name,category:s.category,country:s.country,website:s.website,cost:Number(s.unit_cost||0),shippingMin:Number(s.shipping_days_min||0),shippingMax:Number(s.shipping_days_max||0),rating:Number(s.rating||0),notes:s.notes||'',checked:Boolean(s.user_checked),created:s.created_at||new Date().toISOString()}))}}
 function mergeRecords(remote,local){const merged=remote.slice(),seen=new Set(remote.filter(x=>x.id!==undefined&&x.id!==null).map(x=>'id:'+x.id));for(const item of local){const key=item.id!==undefined&&item.id!==null?'id:'+item.id:null;if(key&&seen.has(key))continue;if(!key&&merged.some(x=>x.name&&x.name===item.name&&x.created&&x.created===item.created))continue;merged.push(item);if(key)seen.add(key)}return merged}
+function createClientId(){if(globalThis.crypto?.randomUUID)return globalThis.crypto.randomUUID();if(globalThis.crypto?.getRandomValues){const bytes=new Uint8Array(16);globalThis.crypto.getRandomValues(bytes);return 'sc-'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');}throw new Error('Gerador seguro de identificador indisponível.');}
+function ensureClientId(item){if(!item.client_id){item.client_id=createClientId();localStorage.setItem(KEY,JSON.stringify(db));}return item.client_id;}
 function recordPayload(table,x){
- if(table==='products')return {name:x.name,price:x.price,country:x.country,category:x.type,product_type:x.type,source_url:x.type==='Loja própria'?x.url:'',affiliate_url:x.type==='Afiliado'?x.url:'',sku:x.sku,cost:x.cost,stock:x.stock,supplier:x.supplier,supplier_country:x.supplierCountry,supplier_url:x.supplierUrl,shipping_days_min:x.shippingMin,shipping_days_max:x.shippingMax,return_policy:x.returnPolicy,supplier_verified:x.supplierVerified?1:0};
- if(table==='tasks')return {title:x.title,description:x.command||x.title};
- if(table==='finance_entries')return {type:x.type,amount:x.value,description:x.note,currency:'EUR'};
- if(table==='suppliers')return {name:x.name,category:x.category,country:x.country,website:x.website,unit_cost:x.cost,shipping_days_min:x.shippingMin,shipping_days_max:x.shippingMax,rating:x.rating,notes:x.notes,user_checked:x.checked?1:0};
+ if(table==='products')return {client_id:x.client_id,name:x.name,price:x.price,country:x.country,category:x.type,product_type:x.type,source_url:x.type==='Loja própria'?x.url:'',affiliate_url:x.type==='Afiliado'?x.url:'',sku:x.sku,cost:x.cost,stock:x.stock,supplier:x.supplier,supplier_country:x.supplierCountry,supplier_url:x.supplierUrl,shipping_days_min:x.shippingMin,shipping_days_max:x.shippingMax,return_policy:x.returnPolicy,supplier_verified:x.supplierVerified?1:0};
+ if(table==='tasks')return {client_id:x.client_id,title:x.title,description:x.command||x.title};
+ if(table==='finance_entries')return {client_id:x.client_id,type:x.type,amount:x.value,description:x.note,currency:'EUR'};
+ if(table==='suppliers')return {client_id:x.client_id,name:x.name,category:x.category,country:x.country,website:x.website,unit_cost:x.cost,shipping_days_min:x.shippingMin,shipping_days_max:x.shippingMax,rating:x.rating,notes:x.notes,user_checked:x.checked?1:0};
  throw new Error('Tipo de registro local desconhecido.');
 }
 async function syncPendingRecords(){
  const groups=[['products','products'],['tasks','tasks'],['finance_entries','finance'],['suppliers','suppliers']];
  for(const [table,key] of groups){
   for(const item of db[key].filter(x=>x._syncPending===true)){
+   ensureClientId(item);
    const result=await api('/api/records',{method:'POST',body:JSON.stringify({table,data:recordPayload(table,item)})});
    if(result.id!==undefined&&result.id!==null)item.id=result.id;
    item._syncPending=false;

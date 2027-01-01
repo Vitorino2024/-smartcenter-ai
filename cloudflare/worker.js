@@ -115,6 +115,8 @@ async function handle(request, env) {
     if (!TABLES.has(table)) return json({ error: "Unsupported table" }, 400, origin);
     const data = body.data;
     if (!data || typeof data !== "object" || Array.isArray(data)) return json({ error: "Invalid record" }, 400, origin);
+    const clientId = data.client_id === undefined || data.client_id === null || data.client_id === "" ? null : String(data.client_id);
+    if (clientId !== null && !/^[A-Za-z0-9_-]{8,100}$/.test(clientId)) return json({ error: "Invalid client idempotency key" }, 400, origin);
     const now = new Date().toISOString();
     let result;
     if (table === "products") {
@@ -140,14 +142,14 @@ async function handle(request, env) {
         return json({ error: "A valid affiliate URL is required" }, 400, origin);
       if (productType === "Dropshipping" && (!validText(data.supplier,180) || !validText(supplierCountry,80) || !/^https:\/\//i.test(supplierUrl) || !Number.isFinite(cost) || cost < 0 || !Number.isInteger(shippingMin) || !Number.isInteger(shippingMax) || shippingMin < 1 || shippingMax < shippingMin || shippingMax > 365 || supplierVerified !== 1))
         return json({ error: "Dropshipping requires a verified supplier, HTTPS supplier URL, origin country, valid cost and delivery window" }, 400, origin);
-      result = await env.DB.prepare("INSERT INTO products (name,country,category,product_type,price,source_url,affiliate_url,sku,cost,stock,supplier,supplier_country,supplier_url,shipping_days_min,shipping_days_max,return_policy,supplier_verified,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      result = await env.DB.prepare("INSERT INTO products (name,country,category,product_type,price,source_url,affiliate_url,sku,cost,stock,supplier,supplier_country,supplier_url,shipping_days_min,shipping_days_max,return_policy,supplier_verified,status,created_at,client_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(client_id) DO NOTHING")
         .bind(data.name.trim(), String(data.country || "Global").slice(0,80), String(data.category || productType).slice(0,100),
           productType, Number(data.price), sourceUrl, affiliateUrl, sku, cost, stock,
-          String(data.supplier || "").trim().slice(0,180), supplierCountry, supplierUrl, shippingMin, shippingMax, returnPolicy, supplierVerified, "new", now).run();
+          String(data.supplier || "").trim().slice(0,180), supplierCountry, supplierUrl, shippingMin, shippingMax, returnPolicy, supplierVerified, "new", now, clientId).run();
     } else if (table === "tasks") {
       if (!validText(data.title, 180)) return json({ error: "Task title is required" }, 400, origin);
-      result = await env.DB.prepare("INSERT INTO tasks (title,description,status,scheduled_at,created_at) VALUES (?,?,?,?,?)")
-        .bind(data.title.trim(), String(data.description || "").slice(0,2000), "pending", data.scheduled_at || null, now).run();
+      result = await env.DB.prepare("INSERT INTO tasks (title,description,status,scheduled_at,created_at,client_id) VALUES (?,?,?,?,?,?) ON CONFLICT(client_id) DO NOTHING")
+        .bind(data.title.trim(), String(data.description || "").slice(0,2000), "pending", data.scheduled_at || null, now, clientId).run();
     } else if (table === "research_items") {
       if (!validText(data.title, 180)) return json({ error: "Research title is required" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO research_items (title,country,category,source_url,details,collected_at) VALUES (?,?,?,?,?,?)")
@@ -165,16 +167,18 @@ async function handle(request, env) {
       const unitCost = Number(data.unit_cost);
       if (!validText(data.name,180) || !validText(data.category,120) || !validText(data.country,80) || !/^https:\/\//i.test(website) || !Number.isFinite(unitCost) || unitCost < 0 || unitCost > 100000000 || !Number.isInteger(minDays) || !Number.isInteger(maxDays) || minDays < 1 || maxDays < minDays || maxDays > 365 || !Number.isFinite(rating) || rating < 0 || rating > 5)
         return json({ error: "Supplier details, HTTPS website, cost, delivery window or rating are invalid" }, 400, origin);
-      result = await env.DB.prepare("INSERT INTO suppliers (name,category,country,website,unit_cost,shipping_days_min,shipping_days_max,rating,notes,user_checked,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-        .bind(data.name.trim(), data.category.trim(), data.country.trim(), website.slice(0,1000), unitCost, minDays, maxDays, rating, String(data.notes || "").trim().slice(0,1000), data.user_checked === true || data.user_checked === 1 ? 1 : 0, now).run();
+      result = await env.DB.prepare("INSERT INTO suppliers (name,category,country,website,unit_cost,shipping_days_min,shipping_days_max,rating,notes,user_checked,created_at,client_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(client_id) DO NOTHING")
+        .bind(data.name.trim(), data.category.trim(), data.country.trim(), website.slice(0,1000), unitCost, minDays, maxDays, rating, String(data.notes || "").trim().slice(0,1000), data.user_checked === true || data.user_checked === 1 ? 1 : 0, now, clientId).run();
     } else {
       if (!validText(data.type, 40) || !validAmount(data.amount))
         return json({ error: "Finance type and valid amount are required" }, 400, origin);
-      result = await env.DB.prepare("INSERT INTO finance_entries (type,description,amount,currency,entry_date) VALUES (?,?,?,?,?)")
+      result = await env.DB.prepare("INSERT INTO finance_entries (type,description,amount,currency,entry_date,client_id) VALUES (?,?,?,?,?,?) ON CONFLICT(client_id) DO NOTHING")
         .bind(data.type.slice(0,40), String(data.description || "").slice(0,300), Number(data.amount),
-          String(data.currency || "EUR").slice(0,3), String(data.entry_date || now.slice(0,10))).run();
+          String(data.currency || "EUR").slice(0,3), String(data.entry_date || now.slice(0,10)), clientId).run();
     }
-    return json({ ok: true, id: result.meta?.last_row_id ?? null }, 201, origin);
+    const saved = clientId ? await env.DB.prepare(`SELECT id FROM ${table} WHERE client_id = ?`).bind(clientId).first() : null;
+    if (clientId && (!saved || saved.id === undefined || saved.id === null)) return json({ error: "Idempotent record could not be confirmed" }, 500, origin);
+    return json({ ok: true, id: saved?.id ?? result.meta?.last_row_id ?? null, duplicate: Boolean(clientId && result.meta?.changes === 0) }, 201, origin);
   }
   return json({ error: "Not found", routes: ["/health", "POST /api/login", "GET /api/status", "GET /api/data", "POST /api/records"] }, 404, origin);
 }

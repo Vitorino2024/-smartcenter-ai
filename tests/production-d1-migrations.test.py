@@ -61,6 +61,7 @@ class ProductionD1MigrationCompatibility(unittest.TestCase):
             "0002_product_business_models.sql",
             "0003_dropshipping_supplier_terms.sql",
             "0004_supplier_directory.sql",
+            "0005_offline_sync_idempotency.sql",
         ):
             self.db.executescript((MIGRATIONS / filename).read_text(encoding="utf-8"))
 
@@ -86,6 +87,12 @@ class ProductionD1MigrationCompatibility(unittest.TestCase):
             row[1] for row in self.db.execute("PRAGMA index_list(suppliers)")
         }
         self.assertIn("idx_suppliers_category_country", indexes)
+
+        for table in ("products", "tasks", "finance_entries", "suppliers"):
+            columns = {row[1] for row in self.db.execute(f"PRAGMA table_info({table})")}
+            self.assertIn("client_id", columns)
+            index_names = {row[1] for row in self.db.execute(f"PRAGMA index_list({table})")}
+            self.assertIn(f"idx_{table}_client_id", index_names)
 
         legacy = self.db.execute(
             "SELECT name, price, affiliate_url, product_type FROM products WHERE id=1"
