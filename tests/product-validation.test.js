@@ -84,7 +84,6 @@ test('offline records are marked pending and retried before remote data is merge
   assert.match(html,/async function syncPendingRecords\(\)/);
   assert.match(html,/await syncPendingRecords\(\);\s*const data=await api\('\/api\/data'\)/);
   assert.match(html,/localRecord\._syncPending=true/);
-  assert.match(html,/localRecord\._syncPending=false/);
   assert.match(html,/item\._syncPending=false/);
   assert.match(html,/recordPayload\(table,item\)/);
   assert.match(html,/Registro[s]? novos pendentes foram sincronizados/);
@@ -96,4 +95,13 @@ test('new product, task, supplier and finance records carry an offline sync mark
   assert.match(html,/product\._syncPending=true/);
   assert.match(html,/supplier\._syncPending=true/);
   assert.match(html,/_syncPending:true\}\);save\(\)/);
+});
+
+test('offline synchronization is serialized and new records use the shared pending queue', () => {
+  const html = fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+  assert.match(html,/let syncInFlight=null/);
+  assert.match(html,/if\(syncInFlight\)return syncInFlight/);
+  assert.match(html,/syncInFlight=\(async\(\)=>\{/);
+  assert.match(html,/async function pushRecord\(table,data,localRecord\)[\s\S]*?await syncFromBackend\(\)/);
+  assert.doesNotMatch(html,/async function pushRecord\(table,data,localRecord\)[\s\S]*?api\('\/api\/records'/);
 });
