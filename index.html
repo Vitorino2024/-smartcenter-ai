@@ -96,16 +96,21 @@ async function syncPendingRecords(){
   }
  }
 }
-async function syncFromBackend(){
- await syncPendingRecords();
- const data=await api('/api/data');const remote=normalizeRemote(data),local=load();
- db={products:mergeRecords(remote.products,local.products),tasks:mergeRecords(remote.tasks,local.tasks),finance:mergeRecords(remote.finance,local.finance),suppliers:mergeRecords(remote.suppliers,local.suppliers)};
- localStorage.setItem(KEY,JSON.stringify(db));render();
- backendMessage('Conectado ao banco central. Registros novos pendentes foram sincronizados; registros locais antigos foram preservados sem envio automático.');
+let syncInFlight=null;
+function syncFromBackend(){
+ if(syncInFlight)return syncInFlight;
+ syncInFlight=(async()=>{
+  await syncPendingRecords();
+  const data=await api('/api/data');const remote=normalizeRemote(data),local=load();
+  db={products:mergeRecords(remote.products,local.products),tasks:mergeRecords(remote.tasks,local.tasks),finance:mergeRecords(remote.finance,local.finance),suppliers:mergeRecords(remote.suppliers,local.suppliers)};
+  localStorage.setItem(KEY,JSON.stringify(db));render();
+  backendMessage('Conectado ao banco central. Registros novos pendentes foram sincronizados; registros locais antigos foram preservados sem envio automático.');
+ })();
+ return syncInFlight.finally(()=>{syncInFlight=null});
 }
 async function connectBackend(){const password=el('backendPassword').value;if(!password){backendMessage('Digite a senha de acesso configurada no Cloudflare.');return}const button=el('connectButton');button.disabled=true;backendMessage('Conectando ao banco central...');try{const result=await fetch(API+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password})});const data=await result.json().catch(()=>({}));if(!result.ok)throw new Error(data.error||'Não foi possível autenticar.');apiToken=data.token;sessionStorage.setItem('smartcenter_ai_token',apiToken);el('backendPassword').value='';await syncFromBackend()}catch(error){apiToken='';sessionStorage.removeItem('smartcenter_ai_token');backendMessage('Falha na conexão: '+error.message+'. Os dados locais foram preservados.')}finally{button.disabled=false}}
 function disconnectBackend(){apiToken='';sessionStorage.removeItem('smartcenter_ai_token');backendMessage('Desconectado. Os dados locais deste navegador foram preservados.')}
-async function pushRecord(table,data,localRecord){if(!localRecord)return;localRecord._syncPending=true;localStorage.setItem(KEY,JSON.stringify(db));if(!apiToken){backendMessage('Salvo neste navegador. Será sincronizado quando a conexão com o banco for restabelecida.');return}try{const result=await api('/api/records',{method:'POST',body:JSON.stringify({table,data})});if(result.id!==undefined&&result.id!==null)localRecord.id=result.id;localRecord._syncPending=false;localStorage.setItem(KEY,JSON.stringify(db));await syncFromBackend()}catch(error){backendMessage('Salvo neste navegador, mas ainda pendente de sincronização: '+error.message)}}
+async function pushRecord(table,data,localRecord){if(!localRecord)return;localRecord._syncPending=true;localStorage.setItem(KEY,JSON.stringify(db));if(!apiToken){backendMessage('Salvo neste navegador. Será sincronizado quando a conexão com o banco for restabelecida.');return}try{await syncFromBackend()}catch(error){backendMessage('Salvo neste navegador, mas ainda pendente de sincronização: '+error.message)}}
 
 const euro=n=>new Intl.NumberFormat('pt-IT',{style:'currency',currency:'EUR'}).format(Number(n)||0);
 function el(id){return document.getElementById(id)}
