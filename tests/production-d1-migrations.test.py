@@ -62,6 +62,7 @@ class ProductionD1MigrationCompatibility(unittest.TestCase):
             "0003_dropshipping_supplier_terms.sql",
             "0004_supplier_directory.sql",
             "0005_offline_sync_idempotency.sql",
+            "0006_task_execution_leases.sql",
         ):
             self.db.executescript((MIGRATIONS / filename).read_text(encoding="utf-8"))
 
@@ -107,6 +108,34 @@ class ProductionD1MigrationCompatibility(unittest.TestCase):
             "SELECT status FROM tasks WHERE title=?", ("Existing-schema check",)
         ).fetchone()[0]
         self.assertEqual(status, "pending")
+
+    def test_task_execution_lease_columns_are_added_with_safe_defaults(self):
+        for filename in (
+            "0002_product_business_models.sql",
+            "0003_dropshipping_supplier_terms.sql",
+            "0004_supplier_directory.sql",
+            "0005_offline_sync_idempotency.sql",
+            "0006_task_execution_leases.sql",
+        ):
+            self.db.executescript((MIGRATIONS / filename).read_text(encoding="utf-8"))
+
+        columns = {
+            row[1]: row for row in self.db.execute("PRAGMA table_info(tasks)")
+        }
+        self.assertTrue({
+            "attempt_count", "lease_expires_at", "lease_token"
+        }.issubset(columns))
+        self.assertEqual(columns["attempt_count"][4], "0")
+        self.db.execute("INSERT INTO tasks (title) VALUES (?)", ("Lease default check",))
+        row = self.db.execute(
+            "SELECT status, attempt_count, lease_expires_at, lease_token FROM tasks WHERE title=?",
+            ("Lease default check",),
+        ).fetchone()
+        self.assertEqual(row, ("pending", 0, None, None))
+        indexes = {
+            row[1] for row in self.db.execute("PRAGMA index_list(tasks)")
+        }
+        self.assertIn("idx_tasks_lease_status", indexes)
 
 
 if __name__ == "__main__":
