@@ -53,7 +53,7 @@ export async function reserveAiBudget(DB, { reservationId, monthKey, amountMicro
       WHERE EXISTS (
         SELECT 1 FROM ai_budget_months
         WHERE month_key = ? AND reserved_microusd >= ?
-      )
+      ) AND changes() = 1
     `).bind(reservationId, monthKey, amountMicroUsd, now, monthKey, amountMicroUsd)
   ]);
   if (!(results?.[0]?.meta?.changes > 0) || !(results?.[1]?.meta?.changes > 0)) {
@@ -79,7 +79,7 @@ export async function releaseAiBudget(DB, { reservationId, now }) {
     `).bind(reservationId, now, reservationId),
     DB.prepare(`
       UPDATE ai_budget_reservations SET status = 'released', settled_at = ?
-      WHERE reservation_id = ? AND status = 'reserved'
+      WHERE reservation_id = ? AND status = 'reserved' AND changes() = 1
     `).bind(now, reservationId)
   ]);
   if (!(results?.[0]?.meta?.changes > 0)) return { released: false };
@@ -111,17 +111,22 @@ export async function settleAiBudget(DB, {
           spent_microusd = spent_microusd + ?, updated_at = ?
       WHERE month_key = ? AND reserved_microusd >= ?
         AND spent_microusd + ? <= budget_microusd
+        AND EXISTS (
+          SELECT 1 FROM ai_budget_reservations
+          WHERE reservation_id = ? AND month_key = ? AND status = 'reserved'
+        )
     `).bind(reservation.amount_microusd, actualCostMicroUsd, now,
-      reservation.month_key, reservation.amount_microusd, actualCostMicroUsd),
+      reservation.month_key, reservation.amount_microusd, actualCostMicroUsd,
+      reservationId, reservation.month_key),
     DB.prepare(`
       UPDATE ai_budget_reservations
       SET status = 'settled', settled_at = ?
-      WHERE reservation_id = ? AND status = 'reserved'
+      WHERE reservation_id = ? AND status = 'reserved' AND changes() = 1
     `).bind(now, reservationId),
     DB.prepare(`
       INSERT INTO ai_usage_events
         (reservation_id, month_key, model, input_tokens, output_tokens, cost_microusd, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      SELECT ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1
     `).bind(reservationId, reservation.month_key, model.trim(), inputTokens, outputTokens, actualCostMicroUsd, now)
   ]);
   if (results?.some(result => !(result.meta?.changes > 0))) {
