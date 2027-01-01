@@ -91,3 +91,44 @@ test('API rejects dropshipping without supplier confirmation', async () => {
   assert.equal(response.status,400);
   assert.equal(calls.filter(x=>x.method==='run').length,0);
 });
+
+test('API persists affiliate products with the affiliate URL in the correct column', async () => {
+  const {env,calls}=makeEnv(); const {default:handler}=await worker(); const token=await login(handler,env);
+  const response=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'products',data:{name:'Affiliate item',price:19.9,product_type:'Afiliado',affiliate_url:'https://shop.example/item'}})}),env);
+  assert.equal(response.status,201);
+  const write=calls.find(x=>x.method==='run');
+  assert.match(write.sql,/affiliate_url/);
+  assert.equal(write.values[3],'Afiliado');
+  assert.equal(write.values[6],'https://shop.example/item');
+});
+
+test('API persists own-store SKU, cost, stock and supplier fields', async () => {
+  const {env,calls}=makeEnv(); const {default:handler}=await worker(); const token=await login(handler,env);
+  const response=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'products',data:{name:'Stock item',price:39,product_type:'Loja própria',sku:'SKU-42',cost:12,stock:7,supplier:'Local supplier'}})}),env);
+  assert.equal(response.status,201);
+  const write=calls.find(x=>x.method==='run');
+  assert.equal(write.values[3],'Loja própria');
+  assert.equal(write.values[7],'SKU-42');
+  assert.equal(write.values[8],12);
+  assert.equal(write.values[9],7);
+  assert.equal(write.values[10],'Local supplier');
+});
+
+test('API persists supplier directory records and rejects invalid supplier URLs', async () => {
+  const {env,calls}=makeEnv(); const {default:handler}=await worker(); const token=await login(handler,env);
+  const valid=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'suppliers',data:{name:'EU Supplier',category:'Electronics',country:'Germany',website:'https://supplier.example',unit_cost:8.5,shipping_days_min:2,shipping_days_max:6,rating:4.5,user_checked:1}})}),env);
+  assert.equal(valid.status,201);
+  const write=calls.find(x=>x.method==='run');
+  assert.match(write.sql,/INSERT INTO suppliers/);
+  assert.equal(write.values[0],'EU Supplier');
+  const invalid=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'suppliers',data:{name:'Bad supplier',category:'Electronics',country:'Germany',website:'http://insecure.example',unit_cost:8.5,shipping_days_min:2,shipping_days_max:6}})}),env);
+  assert.equal(invalid.status,400);
+  assert.equal(calls.filter(x=>x.method==='run').length,1);
+});
+
+test('API rejects affiliate products without an HTTP(S) affiliate URL', async () => {
+  const {env,calls}=makeEnv(); const {default:handler}=await worker(); const token=await login(handler,env);
+  const response=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'products',data:{name:'Missing link',price:10,product_type:'Afiliado',affiliate_url:'javascript:alert(1)'}})}),env);
+  assert.equal(response.status,400);
+  assert.equal(calls.filter(x=>x.method==='run').length,0);
+});
