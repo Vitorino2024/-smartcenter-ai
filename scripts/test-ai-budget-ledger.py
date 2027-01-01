@@ -93,6 +93,7 @@ assert db.execute("SELECT COUNT(*) FROM ai_budget_reservations WHERE reservation
 # Duplicate reservation IDs must roll back the preceding monthly reserve update.
 db.execute("INSERT INTO ai_budget_months VALUES (?, ?, 0, 0, ?)", ("2027-04", 5_000_000, "now"))
 db.execute("INSERT INTO ai_budget_reservations VALUES (?, ?, ?, 'reserved', ?, NULL)", ("duplicate1", "2027-04", 1_000_000, "now"))
+db.commit()  # Keep the pre-existing month/reservation outside the batch rollback scope.
 try:
     batch(
         ("UPDATE ai_budget_months SET reserved_microusd=reserved_microusd+?,updated_at=? WHERE month_key=? AND reserved_microusd+spent_microusd+?<=budget_microusd", (1_000_000, "now", "2027-04", 1_000_000)),
