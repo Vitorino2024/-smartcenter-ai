@@ -83,6 +83,18 @@ async function handle(request, env) {
   if (path === "/api/login" && request.method === "POST") {
     if (!env.APP_LOGIN_PASSWORD || !env.APP_AUTH_SECRET || env.APP_AUTH_SECRET.length < 32)
       return json({ error: "Authentication is not configured" }, 503, origin);
+    if (!env.LOGIN_RATE_LIMITER || typeof env.LOGIN_RATE_LIMITER.limit !== "function")
+      return json({ error: "Login rate limiting is not configured" }, 503, origin);
+    const clientIp = request.headers.get("cf-connecting-ip");
+    if (!clientIp) return json({ error: "Login rate limiting is unavailable" }, 503, origin);
+    try {
+      const digest = await crypto.subtle.digest("SHA-256", enc(clientIp));
+      const key = b64url(digest);
+      const { success } = await env.LOGIN_RATE_LIMITER.limit({ key });
+      if (!success) return json({ error: "Too many login attempts. Try again later." }, 429, origin);
+    } catch {
+      return json({ error: "Login rate limiting is unavailable" }, 503, origin);
+    }
     let body;
     try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400, origin); }
     if (typeof body.password !== "string" || body.password.length > 200 || body.password !== env.APP_LOGIN_PASSWORD)

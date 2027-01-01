@@ -40,3 +40,12 @@ Date: 2027-01-01
 - No Worker was deployed and no Cron Trigger was enabled.
 - No production secrets or credentials were read, printed, or modified.
 - No paid service was enabled.
+
+ 
+## Login rate-limiting binding prepared in code
+
+The Worker now expects a `LOGIN_RATE_LIMITER` binding on the login route and fails closed (HTTP 503) if the binding or Cloudflare client IP is unavailable. It hashes the Cloudflare-provided client IP with SHA-256 before using it as the rate-limit key; raw IP addresses are not used as keys by application code.
+
+For a later, explicitly approved staging configuration, add a Rate Limiting binding named `LOGIN_RATE_LIMITER` with a unique positive integer namespace ID for this Cloudflare account and a simple limit of 5 requests per 60 seconds. Do not copy a sample namespace ID: choose one that is confirmed unused in the account. The Cloudflare Workers Rate Limiting API is approximate and per-location by default; requests can exceed the threshold while counters synchronize. It is an initial abuse-control layer, not a strict global lockout. Verify the current account's supported configuration before deploying.
+
+No binding was configured in Cloudflare and no Worker was deployed as part of this change.

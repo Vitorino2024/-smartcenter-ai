@@ -19,6 +19,14 @@ function makeEnv() {
   const env = {
     APP_LOGIN_PASSWORD: 'test-password',
     APP_AUTH_SECRET: 'test-secret-with-at-least-32-characters-long',
+    LOGIN_RATE_LIMITER: {
+      attempts: new Map(),
+      async limit({key}) {
+        const count = (this.attempts.get(key) || 0) + 1;
+        this.attempts.set(key, count);
+        return {success: count <= 5};
+      }
+    },
     DB: {
       prepare(sql) {
         const statement = {
@@ -56,7 +64,7 @@ async function request(handler, pathName, {method='GET',body,token,origin='https
   return handler.fetch(new Request('https://worker.example'+pathName,{method,headers,body:body===undefined?undefined:JSON.stringify(body)}), this.env);
 }
 async function login(handler, env) {
-  const response = await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json'},body:JSON.stringify({password:env.APP_LOGIN_PASSWORD})}),env);
+  const response = await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','cf-connecting-ip':'203.0.113.10','content-type':'application/json'},body:JSON.stringify({password:env.APP_LOGIN_PASSWORD})}),env);
   assert.equal(response.status,200);
   return (await response.json()).token;
 }
@@ -72,7 +80,7 @@ test('health checks the database and reports online without exposing secrets', a
 });
 test('login rejects a wrong password and issues a token for the right password', async () => {
   const {env}=makeEnv(); const {default:handler}=await worker();
-  const bad=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json'},body:JSON.stringify({password:'wrong'})}),env);
+  const bad=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','cf-connecting-ip':'203.0.113.10','content-type':'application/json'},body:JSON.stringify({password:'wrong'})}),env);
   assert.equal(bad.status,401);
   const token=await login(handler,env);
   assert.equal(typeof token,'string');
@@ -192,17 +200,17 @@ test('API idempotency works for products, finance entries and suppliers', async 
 test('login fails closed when authentication secrets are missing or too short', async () => {
   const {env}=makeEnv(); const {default:handler}=await worker();
   env.APP_AUTH_SECRET='too-short';
-  const short=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json'},body:JSON.stringify({password:env.APP_LOGIN_PASSWORD})}),env);
+  const short=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','cf-connecting-ip':'203.0.113.10','content-type':'application/json'},body:JSON.stringify({password:env.APP_LOGIN_PASSWORD})}),env);
   assert.equal(short.status,503);
   delete env.APP_LOGIN_PASSWORD;
-  const missing=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json'},body:JSON.stringify({password:'anything'})}),env);
+  const missing=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','cf-connecting-ip':'203.0.113.10','content-type':'application/json'},body:JSON.stringify({password:'anything'})}),env);
   assert.equal(missing.status,503);
 });
 test('login rejects malformed JSON and oversized password values', async () => {
   const {env}=makeEnv(); const {default:handler}=await worker();
-  const malformed=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json'},body:'{'}),env);
+  const malformed=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','cf-connecting-ip':'203.0.113.10','content-type':'application/json'},body:'{'}),env);
   assert.equal(malformed.status,400);
-  const oversized=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json'},body:JSON.stringify({password:'x'.repeat(201)})}),env);
+  const oversized=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','cf-connecting-ip':'203.0.113.10','content-type':'application/json'},body:JSON.stringify({password:'x'.repeat(201)})}),env);
   assert.equal(oversized.status,401);
 });
 test('expired signed tokens are rejected by protected endpoints', async () => {
@@ -212,4 +220,30 @@ test('expired signed tokens are rejected by protected endpoints', async () => {
   const signature=Buffer.from(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(payload))).toString('base64url');
   const response=await handler.fetch(new Request('https://worker.example/api/data',{headers:{Origin:'https://vitorino2024.github.io',authorization:'Bearer '+payload+'.'+signature}}),env);
   assert.equal(response.status,401);
+});
+
+
+test('login rejects requests when the rate limiting binding is missing', async () => {
+  const {env}=makeEnv(); const {default:handler}=await worker();
+  delete env.LOGIN_RATE_LIMITER;
+  const response=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','cf-connecting-ip':'203.0.113.10','content-type':'application/json'},body:JSON.stringify({password:env.APP_LOGIN_PASSWORD})}),env);
+  assert.equal(response.status,503);
+});
+
+test('login rate limits repeated attempts and hashes the client IP key', async () => {
+  const {env}=makeEnv(); const {default:handler}=await worker();
+  const ip='203.0.113.77';
+  const send=()=>handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','cf-connecting-ip':ip,'content-type':'application/json'},body:JSON.stringify({password:'wrong'})}),env);
+  for (let i=0;i<5;i++) assert.equal((await send()).status,401);
+  assert.equal((await send()).status,429);
+  const keys=[...env.LOGIN_RATE_LIMITER.attempts.keys()];
+  assert.equal(keys.length,1);
+  assert.notEqual(keys[0],ip);
+});
+
+test('login fails closed when the rate limiting service errors', async () => {
+  const {env}=makeEnv(); const {default:handler}=await worker();
+  env.LOGIN_RATE_LIMITER={async limit(){throw new Error('unavailable')}};
+  const response=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','cf-connecting-ip':'203.0.113.10','content-type':'application/json'},body:JSON.stringify({password:env.APP_LOGIN_PASSWORD})}),env);
+  assert.equal(response.status,503);
 });
