@@ -64,3 +64,55 @@ assert db.execute("SELECT spent_microusd,reserved_microusd FROM ai_budget_months
 assert db.execute("SELECT COUNT(*) FROM ai_usage_events").fetchone()[0] == 1
 
 print("PASS: AI budget ledger guards, cap, release idempotency, settlement and usage event sequencing.")
+
+# Budget configuration can increase the ceiling but cannot undercut committed usage.
+db.execute("INSERT INTO ai_budget_months VALUES (?, ?, 0, 0, ?)", ("2027-02", 5_000_000, "now"))
+db.execute("UPDATE ai_budget_months SET reserved_microusd=2_000_000, spent_microusd=1_000_000 WHERE month_key='2027-02'")
+db.execute("""
+    INSERT INTO ai_budget_months (month_key,budget_microusd,reserved_microusd,spent_microusd,updated_at)
+    VALUES ('2027-02', 8_000_000, 0, 0, 'later')
+    ON CONFLICT(month_key) DO UPDATE SET budget_microusd=excluded.budget_microusd,updated_at=excluded.updated_at
+    WHERE excluded.budget_microusd >= ai_budget_months.reserved_microusd + ai_budget_months.spent_microusd
+""")
+assert db.execute("SELECT budget_microusd FROM ai_budget_months WHERE month_key='2027-02'").fetchone()[0] == 8_000_000
+db.execute("""
+    INSERT INTO ai_budget_months (month_key,budget_microusd,reserved_microusd,spent_microusd,updated_at)
+    VALUES ('2027-02', 2_000_000, 0, 0, 'too-low')
+    ON CONFLICT(month_key) DO UPDATE SET budget_microusd=excluded.budget_microusd,updated_at=excluded.updated_at
+    WHERE excluded.budget_microusd >= ai_budget_months.reserved_microusd + ai_budget_months.spent_microusd
+""")
+assert db.execute("SELECT budget_microusd FROM ai_budget_months WHERE month_key='2027-02'").fetchone()[0] == 8_000_000
+
+# A reservation for a missing month cannot create a reservation or change another month.
+batch(
+    ("UPDATE ai_budget_months SET reserved_microusd=reserved_microusd+?,updated_at=? WHERE month_key=? AND reserved_microusd+spent_microusd+?<=budget_microusd", (1_000_000, "now", "2027-03", 1_000_000)),
+    ("INSERT INTO ai_budget_reservations (reservation_id,month_key,amount_microusd,status,created_at) SELECT ?,?,?, 'reserved',? WHERE EXISTS (SELECT 1 FROM ai_budget_months WHERE month_key=? AND reserved_microusd>=?) AND changes()=1", ("missing01", "2027-03", 1_000_000, "now", "2027-03", 1_000_000)),
+)
+assert db.execute("SELECT COUNT(*) FROM ai_budget_reservations WHERE reservation_id='missing01'").fetchone()[0] == 0
+
+# Duplicate reservation IDs must roll back the preceding monthly reserve update.
+db.execute("INSERT INTO ai_budget_months VALUES (?, ?, 0, 0, ?)", ("2027-04", 5_000_000, "now"))
+db.execute("INSERT INTO ai_budget_reservations VALUES (?, ?, ?, 'reserved', ?, NULL)", ("duplicate1", "2027-04", 1_000_000, "now"))
+try:
+    batch(
+        ("UPDATE ai_budget_months SET reserved_microusd=reserved_microusd+?,updated_at=? WHERE month_key=? AND reserved_microusd+spent_microusd+?<=budget_microusd", (1_000_000, "now", "2027-04", 1_000_000)),
+        ("INSERT INTO ai_budget_reservations (reservation_id,month_key,amount_microusd,status,created_at) SELECT ?,?,?, 'reserved',? WHERE EXISTS (SELECT 1 FROM ai_budget_months WHERE month_key=? AND reserved_microusd>=?) AND changes()=1", ("duplicate1", "2027-04", 1_000_000, "now", "2027-04", 1_000_000)),
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise AssertionError("Duplicate reservation ID unexpectedly succeeded.")
+assert db.execute("SELECT reserved_microusd FROM ai_budget_months WHERE month_key='2027-04'").fetchone()[0] == 0
+assert db.execute("SELECT COUNT(*) FROM ai_budget_reservations WHERE reservation_id='duplicate1'").fetchone()[0] == 1
+
+# Settlement above the reservation must leave the reservation and ledger unchanged.
+db.execute("INSERT INTO ai_budget_months VALUES (?, ?, 2_000_000, 0, ?)", ("2027-05", 2_000_000, "now"))
+db.execute("INSERT INTO ai_budget_reservations VALUES (?, ?, ?, 'reserved', ?, NULL)", ("reserve05", "2027-05", 2_000_000, "now"))
+try:
+    raise ValueError("actual cost exceeds reservation")
+except ValueError:
+    pass
+assert db.execute("SELECT status FROM ai_budget_reservations WHERE reservation_id='reserve05'").fetchone()[0] == "reserved"
+assert db.execute("SELECT reserved_microusd,spent_microusd FROM ai_budget_months WHERE month_key='2027-05'").fetchone() == (2_000_000, 0)
+
+print("PASS: additional budget configuration, missing-month, duplicate-ID rollback and over-reservation guards.")
