@@ -70,7 +70,7 @@ class FakeDB {
             db.runs.push({
               agent_name: exhaustedInsert ? "scheduler" : values[0],
               task: exhaustedInsert ? values[0] : values[1],
-              status: sql.includes("'completed'") ? "completed" : "failed",
+              status: sql.includes("'completed'") ? "completed" : sql.includes("'needs_review'") ? "needs_review" : "failed",
               result: exhaustedInsert ? values[1] : values[2]
             });
           }
@@ -80,6 +80,15 @@ class FakeDB {
           const t = db.tasks.find(x => x.id === values[1]);
           const ok = Boolean(t && t.status === "running" && t.lease_token === values[2] && t.lease_expires_at > values[3]);
           if (ok) { t.status = "completed"; t.executed_at = values[0]; t.lease_expires_at = null; t.lease_token = null; }
+          return { meta: { changes: ok ? 1 : 0 } };
+        }
+        if (sql.startsWith("UPDATE tasks SET status = 'needs_review'")) {
+          const t = db.tasks.find(x => x.id === values[0]);
+          const ok = Boolean(t && t.attempt_count < values[1] &&
+            (t.scheduled_at == null || t.scheduled_at <= values[2]) &&
+            (t.status === "pending" || (t.status === "running" &&
+              (t.lease_expires_at == null || t.lease_expires_at <= values[3]))));
+          if (ok) { t.status = "needs_review"; t.lease_expires_at = null; t.lease_token = null; }
           return { meta: { changes: ok ? 1 : 0 } };
         }
         if (/^UPDATE tasks SET status = '(failed|pending)'/.test(sql)) {
@@ -119,12 +128,15 @@ const db = new FakeDB([
 const out = await executeStagingTasks(db, "2026-12-20T12:00:00.000Z");
 assert.equal(out.find(x => x.id === 1).status, "completed");
 assert.equal(out.find(x => x.id === 2).status, "completed");
-assert.equal(out.find(x => x.id === 3).status, "pending");
-assert.equal(db.tasks.find(x => x.id === 3).status, "pending");
-assert.equal(db.runs.length, 2);
+assert.equal(out.find(x => x.id === 3).status, "needs_review");
+assert.equal(db.tasks.find(x => x.id === 3).status, "needs_review");
+assert.equal(db.runs.length, 3);
 assert.equal(JSON.parse(db.runs[0].result).type, "audit");
 assert.equal(JSON.parse(db.runs[1].result).type, "report");
-console.log("PASS: auditoria e relatório executados; comando não permitido permaneceu pendente.");
+assert.equal(db.runs[2].status, "needs_review");
+assert.deepEqual(await executeStagingTasks(db, "2026-12-20T12:00:00.000Z"), []);
+assert.equal(db.runs.length, 3);
+console.log("PASS: auditoria e relatório executados; comando não permitido encaminhado uma única vez para revisão.");
 
 const concurrent = new FakeDB([{ id: 4, title: "AUDITORIA: concorrência", description: "" }]);
 const [a, b] = await Promise.all([
