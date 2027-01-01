@@ -4,6 +4,10 @@ on:
     paths:
       - 'index.html'
       - 'profitability.js'
+      - 'product-validation.js'
+      - 'sw.js'
+      - 'cloudflare/worker.js'
+      - 'cloudflare/migrations/**'
       - 'tests/**'
       - '.github/workflows/profitability-tests.yml'
   push:

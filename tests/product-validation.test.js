@@ -66,3 +66,15 @@ test('interface carrega o módulo e usa as validações partilhadas', () => {
   assert.match(html,/SmartCenterProductValidation\.validateProduct/);
   assert.match(html,/SmartCenterProductValidation\.validateSupplier/);
 });
+
+test('Worker rejeita modelos comerciais desconhecidos em vez de convertê-los em afiliados', () => {
+  const worker = fs.readFileSync(path.join(__dirname,'..','cloudflare','worker.js'),'utf8');
+  assert.match(worker,/Unsupported product business model/);
+  assert.match(worker,/!\["Afiliado", "Loja própria", "Dropshipping"\]\.includes\(productType\)/);
+});
+test('interface converte números importados antes de inseri-los no HTML', () => {
+  const html = fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+  assert.match(html,/Number\(p\.shippingMin\|\|0\)/);
+  assert.match(html,/Number\(s\.shippingMin\|\|0\)/);
+  assert.match(html,/Number\(s\.rating\)/);
+});
