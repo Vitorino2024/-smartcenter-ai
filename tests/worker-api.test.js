@@ -188,3 +188,28 @@ test('API idempotency works for products, finance entries and suppliers', async 
   }
   assert.equal(records.size,3);
 });
+
+test('login fails closed when authentication secrets are missing or too short', async () => {
+  const {env}=makeEnv(); const {default:handler}=await worker();
+  env.APP_AUTH_SECRET='too-short';
+  const short=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json'},body:JSON.stringify({password:env.APP_LOGIN_PASSWORD})}),env);
+  assert.equal(short.status,503);
+  delete env.APP_LOGIN_PASSWORD;
+  const missing=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json'},body:JSON.stringify({password:'anything'})}),env);
+  assert.equal(missing.status,503);
+});
+test('login rejects malformed JSON and oversized password values', async () => {
+  const {env}=makeEnv(); const {default:handler}=await worker();
+  const malformed=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json'},body:'{'}),env);
+  assert.equal(malformed.status,400);
+  const oversized=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json'},body:JSON.stringify({password:'x'.repeat(201)})}),env);
+  assert.equal(oversized.status,401);
+});
+test('expired signed tokens are rejected by protected endpoints', async () => {
+  const {env}=makeEnv(); const {default:handler}=await worker();
+  const payload=Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)-60,scope:'dashboard'})).toString('base64url');
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(env.APP_AUTH_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const signature=Buffer.from(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(payload))).toString('base64url');
+  const response=await handler.fetch(new Request('https://worker.example/api/data',{headers:{Origin:'https://vitorino2024.github.io',authorization:'Bearer '+payload+'.'+signature}}),env);
+  assert.equal(response.status,401);
+});
