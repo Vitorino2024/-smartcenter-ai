@@ -77,7 +77,7 @@ class FakeD1 {
     const eligible = isExhausted
       ? task?.status==='running' && task.attempt_count>=3 && (!task.lease_expires_at || task.lease_expires_at<=checkTime)
       : isReview
-        ? task?.attempt_count<3 && (task?.status==='pending' || (task?.status==='running' && (!task.lease_expires_at || task.lease_expires_at<=checkTime)))
+        ? task?.attempt_count<3 && (!task?.scheduled_at || task.scheduled_at<=checkTime) && (task?.status==='pending' || (task?.status==='running' && (!task.lease_expires_at || task.lease_expires_at<=checkTime)))
         : task?.status==='running' && task.lease_token===token && task.lease_expires_at>checkTime;
     if (!eligible) return [{meta:{changes:0}},{meta:{changes:0}}];
     if (isExhausted) {
