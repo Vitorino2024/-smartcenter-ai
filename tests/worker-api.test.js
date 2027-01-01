@@ -14,6 +14,8 @@ async function worker() {
 }
 function makeEnv() {
   const calls = [];
+  const records = new Map();
+  let nextId = 41;
   const env = {
     APP_LOGIN_PASSWORD: 'test-password',
     APP_AUTH_SECRET: 'test-secret-with-at-least-32-characters-long',
@@ -22,15 +24,29 @@ function makeEnv() {
         const statement = {
           values: [],
           bind(...values) { this.values = values; return this; },
-          async first() { calls.push({sql, values:this.values, method:'first'}); return {count:0, ok:1}; },
+          async first() {
+            calls.push({sql, values:this.values, method:'first'});
+            if (/WHERE client_id = \?/i.test(sql)) return records.has(this.values[0]) ? {id:records.get(this.values[0])} : null;
+            return {count:0, ok:1};
+          },
           async all() { calls.push({sql, values:this.values, method:'all'}); return {results:[]}; },
-          async run() { calls.push({sql, values:this.values, method:'run'}); return {meta:{last_row_id:42}}; }
+          async run() {
+            calls.push({sql, values:this.values, method:'run'});
+            if (/ON CONFLICT\(client_id\)/i.test(sql)) {
+              const clientId=this.values[this.values.length-1];
+              if (clientId && records.has(clientId)) return {meta:{last_row_id:records.get(clientId),changes:0}};
+              const id=++nextId;
+              if (clientId) records.set(clientId,id);
+              return {meta:{last_row_id:id,changes:1}};
+            }
+            return {meta:{last_row_id:42,changes:1}};
+          }
         };
         return statement;
       }
     }
   };
-  return {env,calls};
+  return {env,calls,records};
 }
 async function request(handler, pathName, {method='GET',body,token,origin='https://vitorino2024.github.io'}={}) {
   const headers = {};
@@ -129,6 +145,27 @@ test('API persists supplier directory records and rejects invalid supplier URLs'
 test('API rejects affiliate products without an HTTP(S) affiliate URL', async () => {
   const {env,calls}=makeEnv(); const {default:handler}=await worker(); const token=await login(handler,env);
   const response=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'products',data:{name:'Missing link',price:10,product_type:'Afiliado',affiliate_url:'javascript:alert(1)'}})}),env);
+  assert.equal(response.status,400);
+  assert.equal(calls.filter(x=>x.method==='run').length,0);
+});
+
+test('API returns the same record id when a pending client key is retried', async () => {
+  const {env,calls,records}=makeEnv(); const {default:handler}=await worker(); const token=await login(handler,env);
+  const payload={table:'tasks',data:{client_id:'sync-key-0001',title:'Retry-safe task',description:'Do not duplicate'}};
+  const send=()=>handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(payload)}),env);
+  const first=await send(); const firstBody=await first.json();
+  const second=await send(); const secondBody=await second.json();
+  assert.equal(first.status,201);
+  assert.equal(second.status,201);
+  assert.equal(firstBody.id,secondBody.id);
+  assert.equal(records.size,1);
+  assert.equal(calls.filter(x=>x.method==='run'&&/INSERT INTO tasks/.test(x.sql)).length,2);
+  assert.equal(calls.filter(x=>x.method==='first'&&/WHERE client_id/.test(x.sql)).length,2);
+});
+
+test('API rejects malformed client idempotency keys before writing', async () => {
+  const {env,calls}=makeEnv(); const {default:handler}=await worker(); const token=await login(handler,env);
+  const response=await handler.fetch(new Request('https://worker.example/api/records',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({table:'tasks',data:{client_id:'bad key',title:'Invalid key'}})}),env);
   assert.equal(response.status,400);
   assert.equal(calls.filter(x=>x.method==='run').length,0);
 });
