@@ -174,6 +174,18 @@ const dueOut = await executeStagingTasks(futureScheduled, "2026-12-20T12:15:00.0
 assert.equal(dueOut[0].status, "completed");
 console.log("PASS: tarefas agendadas no futuro aguardam até o horário definido.");
 
+const isolatedAudit = new FakeDB([
+  { id: 11, title: "AUDITORIA: outra tarefa esgotada", status: "running", attempt_count: 3, lease_expires_at: "2026-12-20T11:00:00.000Z", lease_token: "expired-token" },
+  { id: 12, title: "AUDITORIA: executar somente esta", description: "" }
+]);
+const isolatedOut = await executeStagingTasks(isolatedAudit, "2026-12-20T12:00:00.000Z", 12);
+assert.equal(isolatedOut.length, 1);
+assert.equal(isolatedOut[0].id, 12);
+assert.equal(isolatedOut[0].status, "completed");
+assert.equal(isolatedAudit.tasks.find(t => t.id === 11).status, "running");
+assert.equal(isolatedAudit.runs.some(run => run.task === "AUDITORIA: outra tarefa esgotada"), false);
+console.log("PASS: execução manual de uma tarefa não altera tarefas esgotadas não relacionadas.");
+
 const stolen = new FakeDB([{ id: 9, title: "AUDITORIA: posse perdida", description: "" }]);
 stolen.onFirst = async () => {
   const task = stolen.tasks[0];
