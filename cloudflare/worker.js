@@ -120,20 +120,28 @@ async function handle(request, env) {
     if (table === "products") {
       if (!validText(data.name, 180) || !validAmount(data.price))
         return json({ error: "Product name and valid price are required" }, 400, origin);
-      const productType = data.product_type === "Loja própria" ? "Loja própria" : "Afiliado";
+      const productType = ["Loja própria", "Dropshipping"].includes(data.product_type) ? data.product_type : "Afiliado";
       const sourceUrl = String(data.source_url || "").slice(0,1000);
       const affiliateUrl = String(data.affiliate_url || "").slice(0,1000);
       const sku = String(data.sku || "").trim().slice(0,80);
+      const supplierCountry = String(data.supplier_country || "").trim().slice(0,80);
+      const supplierUrl = String(data.supplier_url || "").trim().slice(0,1000);
+      const shippingMin = data.shipping_days_min === undefined ? 0 : Number(data.shipping_days_min);
+      const shippingMax = data.shipping_days_max === undefined ? 0 : Number(data.shipping_days_max);
+      const returnPolicy = String(data.return_policy || "").trim().slice(0,1000);
+      const supplierVerified = data.supplier_verified === true || data.supplier_verified === 1 ? 1 : 0;
       const cost = data.cost === undefined || data.cost === null || data.cost === "" ? 0 : Number(data.cost);
       const stock = data.stock === undefined || data.stock === null || data.stock === "" ? 0 : Number(data.stock);
       if (!Number.isFinite(cost) || cost < 0 || cost > 100000000 || !Number.isInteger(stock) || stock < 0 || stock > 2147483647)
         return json({ error: "Invalid own-store cost or stock" }, 400, origin);
       if (productType === "Afiliado" && !(affiliateUrl.toLowerCase().startsWith("https://") || affiliateUrl.toLowerCase().startsWith("http://")))
         return json({ error: "A valid affiliate URL is required" }, 400, origin);
-      result = await env.DB.prepare("INSERT INTO products (name,country,category,product_type,price,source_url,affiliate_url,sku,cost,stock,supplier,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      if (productType === "Dropshipping" && (!validText(data.supplier,180) || !validText(supplierCountry,80) || !/^https:\/\//i.test(supplierUrl) || !Number.isFinite(cost) || cost < 0 || !Number.isInteger(shippingMin) || !Number.isInteger(shippingMax) || shippingMin < 1 || shippingMax < shippingMin || shippingMax > 365 || supplierVerified !== 1))
+        return json({ error: "Dropshipping requires a verified supplier, HTTPS supplier URL, origin country, valid cost and delivery window" }, 400, origin);
+      result = await env.DB.prepare("INSERT INTO products (name,country,category,product_type,price,source_url,affiliate_url,sku,cost,stock,supplier,supplier_country,supplier_url,shipping_days_min,shipping_days_max,return_policy,supplier_verified,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .bind(data.name.trim(), String(data.country || "Global").slice(0,80), String(data.category || productType).slice(0,100),
           productType, Number(data.price), sourceUrl, affiliateUrl, sku, cost, stock,
-          String(data.supplier || "").trim().slice(0,180), "new", now).run();
+          String(data.supplier || "").trim().slice(0,180), supplierCountry, supplierUrl, shippingMin, shippingMax, returnPolicy, supplierVerified, "new", now).run();
     } else if (table === "tasks") {
       if (!validText(data.title, 180)) return json({ error: "Task title is required" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO tasks (title,description,status,scheduled_at,created_at) VALUES (?,?,?,?,?)")
