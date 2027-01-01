@@ -163,3 +163,13 @@ test('records a failed execution and releases its lease after a D1 read error', 
   assert.equal(db.tasks[0].lease_token,null);
   assert.equal(db.agentRuns[0].status,'failed');
 });
+
+test('stops retrying after the third failed execution attempt', async () => {
+  const db=new FakeD1([{id:9,title:'RELATORIO: falha final',attempt_count:2}],{failCountTable:'products'});
+  const result=await executeStagingTasks(db,NOW);
+  assert.equal(result[0].status,'failed');
+  assert.equal(db.tasks[0].status,'failed');
+  assert.equal(db.tasks[0].attempt_count,3);
+  assert.equal(db.tasks[0].lease_token,null);
+  assert.equal(db.agentRuns[0].status,'failed');
+});
