@@ -7,7 +7,14 @@ const path = require('node:path');
 let workerPromise;
 async function worker() {
   if (!workerPromise) {
-    const source = fs.readFileSync(path.join(__dirname, '..', 'cloudflare', 'worker.js'), 'utf8');
+    let source = fs.readFileSync(path.join(__dirname, '..', 'cloudflare', 'worker.js'), 'utf8');
+    const executorPath = path.join(__dirname, '..', 'cloudflare', 'task-executor.js');
+    const executorSource = fs.readFileSync(executorPath, 'utf8');
+    const executorUrl = 'data:text/javascript;base64,' + Buffer.from(executorSource).toString('base64');
+    source = source.replace(
+      'import { executeStagingTasks } from "./task-executor.js";',
+      'const { executeStagingTasks } = await import("' + executorUrl + '");'
+    );
     workerPromise = import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
   }
   return workerPromise;
