@@ -108,8 +108,13 @@ test('offline synchronization is serialized and new records use the shared pendi
 
 test('offline sync persists a stable client key before retrying all queued record types', () => {
   const html = fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+  assert.match(html,/function createClientId\(\)/);
+  assert.match(html,/globalThis\.crypto\?\.randomUUID/);
+  assert.match(html,/globalThis\.crypto\?\.getRandomValues/);
+  assert.match(html,/Gerador seguro de identificador indisponível/);
+  assert.doesNotMatch(html,/Math\.random\(\)/);
   assert.match(html,/function ensureClientId\(item\)/);
-  assert.match(html,/item\.client_id=globalThis\.crypto\?\.randomUUID\?\.\(\)/);
+  assert.match(html,/item\.client_id=createClientId\(\)/);
   assert.match(html,/localStorage\.setItem\(KEY,JSON\.stringify\(db\)\);\}return item\.client_id/);
   assert.match(html,/ensureClientId\(item\);\s*const result=await api/);
   for (const table of ['products','tasks','finance_entries','suppliers']) {
