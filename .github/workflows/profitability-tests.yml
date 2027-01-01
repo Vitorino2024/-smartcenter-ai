@@ -8,7 +8,7 @@ on:
       - '.github/workflows/profitability-tests.yml'
   push:
     branches:
-      - 'test/profitability-calculator-coverage'
+      - 'test/**'
 jobs:
   test:
     runs-on: ubuntu-latest
