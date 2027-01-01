@@ -15,6 +15,8 @@ function verifyExecutor(source, label) {
   assert.match(source, /lease_token = \? AND lease_expires_at > \?/,
     label + ": finalization must be protected by a live lease token");
   assert.match(source, /"retry_scheduled"/, label + ": retry state must be observable");
+  assert.match(source, /"needs_review"/, label + ": unsupported tasks must be routed to manual review");
+  assert.match(source, /SET status = 'needs_review'/, label + ": unsupported tasks must leave the automatic queue");
 }
 
 verifyExecutor(executor, "shared executor");
