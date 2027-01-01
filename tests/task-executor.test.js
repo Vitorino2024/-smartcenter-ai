@@ -20,8 +20,7 @@ class FakeD1 {
   prepare(sql) {
     const db = this;
     let values = [];
-    return {
-      bind(...args) { values = args; return this; },
+    return {\n      values: [],\n      bind(...args) { values = args; this.values = args; return this; },
       async all() {
         if (/SELECT id, title FROM tasks WHERE status = 'running'/.test(sql)) {
           const [maxAttempts, now, limit] = values;
