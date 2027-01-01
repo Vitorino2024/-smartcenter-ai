@@ -55,3 +55,15 @@ A rota autenticada `GET /api/agent-runs?limit=10` devolve as últimas execuçõe
 
 ## Limites conhecidos
 Este é um executor determinístico inicial, não um agente de IA autônomo. Relatórios e auditorias contam apenas registos existentes no D1. A pesquisa de tendências Amazon/Google, geração de links oficiais, criação de campanhas com dados externos e publicação social continuam desligadas e dependem de integrações e permissões próprias.
+
+## Preparação da integração OpenAI (sem chamadas e sem consumo)
+
+O endpoint autenticado `GET /api/ai/status` informa apenas se a configuração de homologação está completa. Ele **não chama a OpenAI**, não testa a chave e não consome créditos.
+
+A integração permanece bloqueada por padrão. Para uma futura ativação controlada, os valores serão configurados exclusivamente no Worker de homologação:
+- Secret `OPENAI_API_KEY`: chave da API (nunca no HTML, GitHub ou chat).
+- Variable `OPENAI_MODEL`: modelo aprovado após conferência de preço e disponibilidade.
+- Variable `AI_MONTHLY_BUDGET_USD`: teto mensal em USD; valor ausente ou zero mantém a IA sem prontidão.
+- Variables `AI_INPUT_USD_PER_1M` e `AI_OUTPUT_USD_PER_1M`: preços oficiais do modelo escolhido, em USD por milhão de tokens; ambos obrigatórios e positivos.
+
+Mesmo com esses valores configurados, chamadas de IA continuam desativadas enquanto `AI_ENABLED` não for exatamente `true`. **Não habilitar ainda:** antes de qualquer chamada paga, implementar e testar reserva atômica de orçamento, contabilização de tokens/custos reais, limite por requisição e bloqueio fail-closed. O endpoint atual é somente diagnóstico de configuração.
