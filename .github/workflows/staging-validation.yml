@@ -6,6 +6,7 @@ on:
       - "staging-panel.html"
       - "scripts/validate-staging.mjs"
       - "scripts/test-task-executor.mjs"
+      - "scripts/test-ai-budget-ledger.py"
       - "cloudflare/task-executor.js"
       - "cloudflare/staging-worker-v7.js"
       - "cloudflare/migrations/staging/**"
