@@ -34,7 +34,7 @@ async function failExhaustedTasks(DB, now) {
 }
 
 export async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskId = null) {
-  const results = await failExhaustedTasks(DB, now);
+  const results = onlyTaskId === null ? await failExhaustedTasks(DB, now) : [];
   const eligibleSql = "attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))";
   const pending = onlyTaskId === null
     ? await DB.prepare(`SELECT id, title, description FROM tasks WHERE ${eligibleSql} ORDER BY id ASC LIMIT ?`)
