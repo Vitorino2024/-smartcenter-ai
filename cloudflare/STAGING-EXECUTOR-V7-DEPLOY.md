@@ -4,6 +4,8 @@
 - O Cron do Worker lê até 5 tarefas pendentes por ciclo.
 - Executa somente títulos iniciados por `RELATORIO:` ou `AUDITORIA:`.
 - Regista o resultado em `agent_runs` e atualiza a tarefa para `completed`.
+- Falhas transitórias libertam a tarefa para nova tentativa; após três tentativas, a tarefa fica `failed` para revisão manual.
+- Cada ciclo processa no máximo cinco tarefas e cada reivindicação usa um lease de cinco minutos com token exclusivo.
 - Comandos `MANUAL:` e outros títulos ficam pendentes.
 - Não pesquisa na internet, não chama IA paga, não publica, não envia mensagens e não movimenta dinheiro.
 
@@ -52,6 +54,12 @@ Somente depois de os testes acima passarem, configure um Cron conservador, por e
 
 ## Histórico de execuções (v2.2)
 A rota autenticada `GET /api/agent-runs?limit=10` devolve as últimas execuções, com limite máximo de 20 linhas. Ela é somente de leitura e é usada pelo botão **Ver últimas execuções** no painel. A rota exige o token obtido no login; não exponha secrets nem remova a autenticação.
+
+## Regras de retry e recuperação
+
+O executor consulta `attempt_count` antes de reivindicar uma tarefa. Uma falha durante a execução regista um evento `failed` em `agent_runs` e devolve a tarefa a `pending` enquanto ainda houver tentativas; na terceira tentativa, a tarefa passa a `failed`. Uma tarefa `running` cujo lease expirou pode ser recuperada por outro ciclo, desde que ainda esteja abaixo do limite. A finalização exige o mesmo `lease_token` e um lease ainda válido, impedindo que uma execução antiga sobrescreva a posse de outra.
+
+O CI verifica a paridade das regras críticas entre `cloudflare/task-executor.js` e o Worker standalone `cloudflare/staging-worker-v7.js`, além dos testes comportamentais do executor compartilhado. Ainda assim, isso não substitui um teste live em D1 de homologação.
 
 ## Limites conhecidos
 Este é um executor determinístico inicial, não um agente de IA autônomo. Relatórios e auditorias contam apenas registos existentes no D1. A pesquisa de tendências Amazon/Google, geração de links oficiais, criação de campanhas com dados externos e publicação social continuam desligadas e dependem de integrações e permissões próprias.
