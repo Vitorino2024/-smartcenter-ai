@@ -6,7 +6,7 @@
 - Regista o resultado em `agent_runs` e atualiza a tarefa para `completed`.
 - Falhas transitórias libertam a tarefa para nova tentativa; após três tentativas, a tarefa fica `failed` para revisão manual.
 - Cada ciclo processa no máximo cinco tarefas e cada reivindicação usa um lease de cinco minutos com token exclusivo.
-- Comandos `MANUAL:` e outros títulos ficam pendentes.
+- Comandos `MANUAL:` e outros títulos são movidos uma única vez para `needs_review`, com motivo registado em `agent_runs`; não voltam à fila automática.
 - Não pesquisa na internet, não chama IA paga, não publica, não envia mensagens e não movimenta dinheiro.
 
 ## Antes de publicar
@@ -57,7 +57,7 @@ A rota autenticada `GET /api/agent-runs?limit=10` devolve as últimas execuçõe
 
 ## Regras de retry e recuperação
 
-O executor consulta `attempt_count` antes de reivindicar uma tarefa. Uma falha durante a execução regista um evento `failed` em `agent_runs` e devolve a tarefa a `pending` enquanto ainda houver tentativas; na terceira tentativa, a tarefa passa a `failed`. Uma tarefa `running` cujo lease expirou pode ser recuperada por outro ciclo, desde que ainda esteja abaixo do limite. A finalização exige o mesmo `lease_token` e um lease ainda válido, impedindo que uma execução antiga sobrescreva a posse de outra.
+O executor consulta `attempt_count` antes de reivindicar uma tarefa. Comandos fora da allowlist passam para `needs_review` apenas quando a data de agendamento chega, são registados uma vez em `agent_runs` e deixam de ser elegíveis para ciclos automáticos. Uma falha durante a execução regista um evento `failed` em `agent_runs` e devolve a tarefa a `pending` enquanto ainda houver tentativas; na terceira tentativa, a tarefa passa a `failed`. Uma tarefa `running` cujo lease expirou pode ser recuperada por outro ciclo, desde que ainda esteja abaixo do limite. A finalização exige o mesmo `lease_token` e um lease ainda válido, impedindo que uma execução antiga sobrescreva a posse de outra.
 
 O CI verifica a paridade das regras críticas entre `cloudflare/task-executor.js` e o Worker standalone `cloudflare/staging-worker-v7.js`, além dos testes comportamentais do executor compartilhado. Ainda assim, isso não substitui um teste live em D1 de homologação.
 
