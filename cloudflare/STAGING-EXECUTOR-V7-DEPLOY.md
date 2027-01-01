@@ -67,3 +67,16 @@ A integração permanece bloqueada por padrão. Para uma futura ativação contr
 - Variables `AI_INPUT_USD_PER_1M` e `AI_OUTPUT_USD_PER_1M`: preços oficiais do modelo escolhido, em USD por milhão de tokens; ambos obrigatórios e positivos.
 
 Mesmo com esses valores configurados, chamadas de IA continuam desativadas enquanto `AI_ENABLED` não for exatamente `true`. **Não habilitar ainda:** antes de qualquer chamada paga, implementar e testar reserva atômica de orçamento, contabilização de tokens/custos reais, limite por requisição e bloqueio fail-closed. O endpoint atual é somente diagnóstico de configuração.
+
+## Ledger de orçamento de IA (preparação local, não ativado)
+
+O módulo `cloudflare/ai-budget.js` implementa funções de configuração mensal, reserva prévia, liberação e liquidação de uso, com valores inteiros em micro-USD. A migration `cloudflare/migrations/staging/0003_ai_budget_ledger.sql` cria as tabelas de orçamento, reservas e eventos de uso.
+
+- O módulo não faz chamadas de rede e ainda não está conectado a uma chamada OpenAI do Worker.
+- Os testes `scripts/test-ai-budget-ledger.py` verificam no SQLite isolado o teto mensal, a prevenção de reservas fantasma, liberação idempotente e sequência de liquidação.
+- O CI também verifica a sintaxe do módulo JavaScript.
+- Esses testes locais não substituem a validação do comportamento no D1 remoto.
+- A migration 0003 **não foi aplicada** no banco remoto. Antes de qualquer aplicação, é obrigatório backup/export de `smartcenter-staging-db`, inspeção atualizada do schema e autorização específica.
+- Não configurar `AI_ENABLED=true` e não adicionar a chave OpenAI até concluir a integração, revisar o cálculo de custo por requisição e testar o bloqueio no staging.
+
+A aprovação do CI valida apenas os testes automatizados executados em ambiente isolado; não significa que a integração paga esteja pronta para produção.
