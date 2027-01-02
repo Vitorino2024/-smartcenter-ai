@@ -66,10 +66,9 @@ const validOptionalUrl = value => value === undefined || value === null || value
 
 const LOGIN_WINDOW_SECONDS = 15 * 60;
 const LOGIN_MAX_ATTEMPTS = 5;
-async function consumeLoginAttempt(DB, request, nowSeconds = Math.floor(Date.now() / 1000)) {
+async function consumeLoginAttempt(DB, request, secret, nowSeconds = Math.floor(Date.now() / 1000)) {
   const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
-  const digest = await crypto.subtle.digest("SHA-256", enc(clientIp));
-  const ipHash = b64url(digest);
+  const ipHash = await sign(secret, clientIp);
   const row = await DB.prepare(`
     INSERT INTO login_attempts (ip_hash, window_started_at, attempts)
     VALUES (?, ?, 1)
@@ -217,7 +216,7 @@ async function handle(request, env) {
     try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400, origin); }
     if (typeof body.password !== "string" || body.password.length > 200)
       return json({ error: "Invalid credentials" }, 401, origin);
-    const attempt = await consumeLoginAttempt(env.DB, request);
+    const attempt = await consumeLoginAttempt(env.DB, request, env.APP_AUTH_SECRET);
     if (!attempt.allowed) return json({ error: "Too many login attempts. Try again in 15 minutes." }, 429, origin);
     if (body.password !== env.APP_LOGIN_PASSWORD)
       return json({ error: "Invalid credentials" }, 401, origin);
