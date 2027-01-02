@@ -54,16 +54,67 @@ async function authorized(request, env) {
   } catch { return false; }
 }
 const validText = (value, max = 500) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
-const validAmount = value => Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100000000;
+const validAmount = value => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100000000;
+const validCurrency = value => typeof value === "string" && /^[A-Z]{3}$/.test(value);
+const validDate = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && (() => {
+  const d = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
+})();
+const validOptionalUrl = value => value === undefined || value === null || value === "" ||
+  (typeof value === "string" && value.length <= 1000 && /^https:\/\/[^\s]+$/i.test(value));
 
+
+const LOGIN_WINDOW_SECONDS = 15 * 60;
+const LOGIN_MAX_ATTEMPTS = 5;
+async function consumeLoginAttempt(DB, request, secret, nowSeconds = Math.floor(Date.now() / 1000)) {
+  const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ipHash = await sign(secret, clientIp);
+  const row = await DB.prepare(`
+    INSERT INTO login_attempts (ip_hash, window_started_at, attempts)
+    VALUES (?, ?, 1)
+    ON CONFLICT(ip_hash) DO UPDATE SET
+      attempts = CASE
+        WHEN login_attempts.window_started_at <= excluded.window_started_at - ? THEN 1
+        ELSE login_attempts.attempts + 1
+      END,
+      window_started_at = CASE
+        WHEN login_attempts.window_started_at <= excluded.window_started_at - ? THEN excluded.window_started_at
+        ELSE login_attempts.window_started_at
+      END
+    RETURNING attempts
+  `).bind(ipHash, nowSeconds, LOGIN_WINDOW_SECONDS, LOGIN_WINDOW_SECONDS).first();
+  return { ipHash, allowed: Number(row?.attempts || 0) <= LOGIN_MAX_ATTEMPTS };
+}
 
 const MAX_TASKS_PER_RUN = 5;
-async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskId = null) {
-  const pending = onlyTaskId === null
-    ? await DB.prepare("SELECT id, title, description FROM tasks WHERE status = 'pending' ORDER BY id ASC LIMIT ?")
-        .bind(MAX_TASKS_PER_RUN).all()
-    : await DB.prepare("SELECT id, title, description FROM tasks WHERE id = ? AND status = 'pending'").bind(onlyTaskId).all();
+const TASK_LEASE_MS = 5 * 60 * 1000;
+const MAX_TASK_ATTEMPTS = 3;
+async function failExhaustedTasks(DB, now) {
+  const exhausted = await DB.prepare(
+    "SELECT id, title FROM tasks WHERE status = 'running' AND attempt_count >= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?) ORDER BY id ASC LIMIT ?"
+  ).bind(MAX_TASK_ATTEMPTS, now, MAX_TASKS_PER_RUN).all();
   const results = [];
+  for (const task of exhausted.results || []) {
+    const reason = "Limite de tentativas automáticas atingido; requer revisão manual.";
+    const finalized = await DB.batch([
+      DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) SELECT 'scheduler', ?, 'failed', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ? AND status = 'running' AND attempt_count >= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?))")
+        .bind(task.title, reason, now, now, now, task.id, MAX_TASK_ATTEMPTS, now),
+      DB.prepare("UPDATE tasks SET status = 'failed', lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND status = 'running' AND attempt_count >= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)")
+        .bind(task.id, MAX_TASK_ATTEMPTS, now)
+    ]);
+    if (finalized?.[1]?.meta?.changes > 0) results.push({ id: task.id, status: "failed", reason });
+  }
+  return results;
+}
+
+async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskId = null) {
+  const results = onlyTaskId === null ? await failExhaustedTasks(DB, now) : [];
+  const eligibleSql = "attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))";
+  const pending = onlyTaskId === null
+    ? await DB.prepare(`SELECT id, title, description FROM tasks WHERE ${eligibleSql} ORDER BY id ASC LIMIT ?`)
+        .bind(MAX_TASK_ATTEMPTS, now, now, MAX_TASKS_PER_RUN).all()
+    : await DB.prepare(`SELECT id, title, description FROM tasks WHERE id = ? AND ${eligibleSql}`)
+        .bind(onlyTaskId, MAX_TASK_ATTEMPTS, now, now).all();
   for (const task of pending.results || []) {
     const title = String(task.title || "");
     const kind = title.toUpperCase().startsWith("RELATORIO:") ? "report"
@@ -72,8 +123,11 @@ async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskI
       results.push({ id: task.id, status: "pending", reason: "Comando fora da lista permitida; requer revisão." });
       continue;
     }
-    const claim = await DB.prepare("UPDATE tasks SET status = 'running' WHERE id = ? AND status = 'pending'")
-      .bind(task.id).run();
+    if (!globalThis.crypto?.randomUUID) throw new Error("Secure UUID generation is unavailable.");
+    const leaseToken = globalThis.crypto.randomUUID();
+    const leaseExpiresAt = new Date(Date.parse(now) + TASK_LEASE_MS).toISOString();
+    const claim = await DB.prepare("UPDATE tasks SET status = 'running', attempt_count = attempt_count + 1, lease_expires_at = ?, lease_token = ? WHERE id = ? AND attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))")
+      .bind(leaseExpiresAt, leaseToken, task.id, MAX_TASK_ATTEMPTS, now, now).run();
     if (!(claim.meta?.changes > 0)) {
       results.push({ id: task.id, status: "skipped", reason: "Tarefa já reivindicada por outra execução." });
       continue;
@@ -104,17 +158,28 @@ async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskI
             campaigns: campaigns?.n ?? 0, finance_entries: finance?.n ?? 0 },
           note: "Relatório operacional baseado somente nos registros existentes no D1; não representa vendas ou tendências externas." });
       }
-      await DB.prepare("UPDATE tasks SET status = 'completed', executed_at = ? WHERE id = ? AND status = 'running'")
-        .bind(now, task.id).run();
-      await DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) VALUES (?,?,?,?,?,?,?)")
-        .bind(kind === "audit" ? "auditor" : "reporter", title, "completed", result, now, now, now).run();
+      const finalized = await DB.batch([
+        DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) SELECT ?, ?, 'completed', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?)")
+          .bind(kind === "audit" ? "auditor" : "reporter", title, result, now, now, now, task.id, leaseToken, now),
+        DB.prepare("UPDATE tasks SET status = 'completed', executed_at = ?, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?")
+          .bind(now, task.id, leaseToken, now)
+      ]);
+      if (!(finalized?.[1]?.meta?.changes > 0)) {
+        results.push({ id: task.id, status: "lease_lost", reason: "A execução perdeu a posse da tarefa; o resultado foi descartado." });
+        continue;
+      }
       results.push({ id: task.id, status: "completed" });
     } catch (error) {
       const message = String(error?.message || "Erro interno").slice(0, 300);
-      await DB.prepare("UPDATE tasks SET status = 'failed' WHERE id = ? AND status = 'running'").bind(task.id).run();
-      await DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) VALUES (?,?,?,?,?,?,?)")
-        .bind(kind, title, "failed", message, now, now, now).run();
-      results.push({ id: task.id, status: "failed", reason: message });
+      const failed = await DB.batch([
+        DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) SELECT ?, ?, 'failed', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?)")
+          .bind(kind, title, message, now, now, now, task.id, leaseToken, now),
+        DB.prepare("UPDATE tasks SET status = 'failed', lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?")
+          .bind(task.id, leaseToken, now)
+      ]);
+      results.push(failed?.[1]?.meta?.changes > 0
+        ? { id: task.id, status: "failed", reason: message }
+        : { id: task.id, status: "lease_lost", reason: "A execução perdeu a posse da tarefa após um erro." });
     }
   }
   return results;
@@ -149,19 +214,48 @@ async function handle(request, env) {
       return json({ error: "Authentication is not configured" }, 503, origin);
     let body;
     try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400, origin); }
-    if (typeof body.password !== "string" || body.password.length > 200 || body.password !== env.APP_LOGIN_PASSWORD)
+    if (typeof body.password !== "string" || body.password.length > 200)
       return json({ error: "Invalid credentials" }, 401, origin);
+    const attempt = await consumeLoginAttempt(env.DB, request, env.APP_AUTH_SECRET);
+    if (!attempt.allowed) return json({ error: "Too many login attempts. Try again in 15 minutes." }, 429, origin);
+    if (body.password !== env.APP_LOGIN_PASSWORD)
+      return json({ error: "Invalid credentials" }, 401, origin);
+    await env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash = ?").bind(attempt.ipHash).run();
     return json({ token: await issueToken(env), expiresIn: SESSION_SECONDS }, 200, origin);
   }
   if (path.startsWith("/api/") && !(await authorized(request, env)))
     return json({ error: "Authentication required" }, 401, origin);
 
+  if (path === "/api/ai/status" && request.method === "GET") {
+    const budget = Number(env.AI_MONTHLY_BUDGET_USD || 0);
+    const inputRate = Number(env.AI_INPUT_USD_PER_1M);
+    const outputRate = Number(env.AI_OUTPUT_USD_PER_1M);
+    const configured = Boolean(
+      env.OPENAI_API_KEY &&
+      env.OPENAI_MODEL &&
+      Number.isFinite(budget) && budget > 0 &&
+      Number.isFinite(inputRate) && inputRate > 0 &&
+      Number.isFinite(outputRate) && outputRate > 0
+    );
+    return json({
+      provider: "openai",
+      enabled: env.AI_ENABLED === "true" && configured,
+      ready: configured,
+      keyConfigured: Boolean(env.OPENAI_API_KEY),
+      modelConfigured: Boolean(env.OPENAI_MODEL),
+      budgetConfigured: Number.isFinite(budget) && budget > 0,
+      pricingConfigured: Number.isFinite(inputRate) && inputRate > 0 && Number.isFinite(outputRate) && outputRate > 0,
+      monthlyBudgetUsd: Number.isFinite(budget) && budget > 0 ? budget : 0,
+      spending: "not_connected",
+      note: "Status only. No OpenAI request is made and no credits are consumed."
+    }, 200, origin);
+  }
   if (path === "/api/run-audit-once" && request.method === "POST") {
-    const task = await env.DB.prepare("SELECT id FROM tasks WHERE status = 'pending' AND upper(title) LIKE 'AUDITORIA:%' ORDER BY id ASC LIMIT 1").first();
-    if (!task) return json({ ok: false, message: "Nenhuma tarefa AUDITORIA pendente encontrada." }, 404, origin);
     const now = new Date().toISOString();
+    const task = await env.DB.prepare("SELECT id FROM tasks WHERE upper(title) LIKE 'AUDITORIA:%' AND attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?))) ORDER BY id ASC LIMIT 1").bind(MAX_TASK_ATTEMPTS, now, now).first();
+    if (!task) return json({ ok: false, message: "Nenhuma tarefa AUDITORIA vencida e elegível encontrada." }, 404, origin);
     const results = await executeStagingTasks(env.DB, now, task.id);
-    const result = results[0] || { id: task.id, status: "not_processed" };
+    const result = results.find(item => item.id === task.id) || { id: task.id, status: "not_processed" };
     return json({ ok: result.status === "completed", task: result }, result.status === "completed" ? 200 : 409, origin);
   }
   if (path === "/api/agent-runs" && request.method === "GET") {
@@ -207,17 +301,18 @@ async function handle(request, env) {
     const now = new Date().toISOString();
     let result;
     if (table === "products") {
-      if (!validText(data.name, 180) || !validAmount(data.price))
+      if (!validText(data.name, 180) || !validAmount(data.price) || !validOptionalUrl(data.source_url) || !validOptionalUrl(data.affiliate_url))
         return json({ error: "Product name and valid price are required" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO products (name,country,category,price,source_url,affiliate_url,status,created_at) VALUES (?,?,?,?,?,?,?,?)")
         .bind(data.name.trim(), String(data.country || "Global").slice(0,80), String(data.category || "General").slice(0,100),
           Number(data.price), String(data.source_url || "").slice(0,1000), String(data.affiliate_url || "").slice(0,1000), "new", now).run();
     } else if (table === "tasks") {
-      if (!validText(data.title, 180)) return json({ error: "Task title is required" }, 400, origin);
+      if (!validText(data.title, 180) || (data.scheduled_at != null && (typeof data.scheduled_at !== "string" || !Number.isFinite(Date.parse(data.scheduled_at))))) return json({ error: "Task title or scheduled date is invalid" }, 400, origin);
+      const scheduledAt = data.scheduled_at == null ? null : new Date(data.scheduled_at).toISOString();
       result = await env.DB.prepare("INSERT INTO tasks (title,description,status,scheduled_at,created_at) VALUES (?,?,?,?,?)")
-        .bind(data.title.trim(), String(data.description || "").slice(0,2000), "pending", data.scheduled_at || null, now).run();
+        .bind(data.title.trim(), String(data.description || "").slice(0,2000), "pending", scheduledAt, now).run();
     } else if (table === "research_items") {
-      if (!validText(data.title, 180)) return json({ error: "Research title is required" }, 400, origin);
+      if (!validText(data.title, 180) || !validOptionalUrl(data.source_url)) return json({ error: "Research title or source URL is invalid" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO research_items (title,country,category,source_url,details,collected_at) VALUES (?,?,?,?,?,?)")
         .bind(data.title.trim(), String(data.country || "Global").slice(0,80), String(data.category || "General").slice(0,100),
           String(data.source_url || "").slice(0,1000), String(data.details || "").slice(0,4000), now).run();
@@ -226,11 +321,11 @@ async function handle(request, env) {
       result = await env.DB.prepare("INSERT INTO campaigns (name,channel,content,status,created_at) VALUES (?,?,?,?,?)")
         .bind(data.name.trim(), String(data.channel || "draft").slice(0,80), String(data.content || "").slice(0,4000), "draft", now).run();
     } else {
-      if (!validText(data.type, 40) || !validAmount(data.amount))
+      if (!validText(data.type, 40) || !validAmount(data.amount) || !validCurrency(data.currency || "EUR") || (data.entry_date != null && !validDate(data.entry_date)))
         return json({ error: "Finance type and valid amount are required" }, 400, origin);
       result = await env.DB.prepare("INSERT INTO finance_entries (type,description,amount,currency,entry_date) VALUES (?,?,?,?,?)")
         .bind(data.type.slice(0,40), String(data.description || "").slice(0,300), Number(data.amount),
-          String(data.currency || "EUR").slice(0,3), String(data.entry_date || now.slice(0,10))).run();
+          data.currency || "EUR", data.entry_date || now.slice(0,10)).run();
     }
     return json({ ok: true, id: result.meta?.last_row_id ?? null }, 201, origin);
   }

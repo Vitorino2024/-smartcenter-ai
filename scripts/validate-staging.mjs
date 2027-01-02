@@ -21,6 +21,10 @@ const handlers = [...html.matchAll(/\bonclick="([A-Za-z_$][\w$]*)\(/g)].map((m) 
 const missingHandlers = [...new Set(handlers)].filter((name) => !declaredFunctions.has(name) && name !== "el");
 assert.deepEqual(missingHandlers, [], "Inline click handler has no matching function");
 
+const elementRefs = [...scripts[0][1].matchAll(/\\bel\\(['"]([^'"]+)['"]\\)/g)].map((m) => m[1]);
+const missingElementRefs = [...new Set(elementRefs)].filter((id) => !idSet.has(id));
+assert.deepEqual(missingElementRefs, [], "JavaScript references an HTML element that does not exist");
+
 const idSet = new Set(ids);
 const targets = [...html.matchAll(/data-target="([^"]+)"/g)].map((m) => m[1]);
 const missingTargets = [...new Set(targets)].filter((target) => !idSet.has(target));

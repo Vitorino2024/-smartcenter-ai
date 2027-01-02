@@ -6,13 +6,21 @@ on:
       - "staging-panel.html"
       - "scripts/validate-staging.mjs"
       - "scripts/test-task-executor.mjs"
+      - "scripts/test-ai-budget-ledger.py"
       - "cloudflare/task-executor.js"
       - "cloudflare/staging-worker-v7.js"
+      - "cloudflare/migrations/staging/**"
+      - "cloudflare/STAGING-EXECUTOR-V7-DEPLOY.md"
       - ".github/workflows/staging-validation.yml"
   pull_request:
     paths:
       - "staging-panel.html"
       - "scripts/validate-staging.mjs"
+      - "scripts/test-task-executor.mjs"
+      - "cloudflare/task-executor.js"
+      - "cloudflare/staging-worker-v7.js"
+      - "cloudflare/migrations/staging/**"
+      - "cloudflare/STAGING-EXECUTOR-V7-DEPLOY.md"
       - ".github/workflows/staging-validation.yml"
   workflow_dispatch:
 permissions:
@@ -31,5 +39,78 @@ jobs:
         run: node --check --input-type=module < cloudflare/task-executor.js
       - name: Check integrated staging Worker syntax
         run: node --check --input-type=module < cloudflare/staging-worker-v7.js
+      - name: Check AI budget ledger syntax
+        run: node --check --input-type=module < cloudflare/ai-budget.js
+      - name: Test AI budget ledger SQL guards
+        run: python scripts/test-ai-budget-ledger.py
       - name: Test staging task executor behavior
         run: node --experimental-default-type=module scripts/test-task-executor.mjs
+      - name: Validate staging D1 schema in an isolated SQLite database
+        run: |
+          python - <<'PY'
+          import pathlib
+          import sqlite3
+
+          migration = pathlib.Path("cloudflare/migrations/staging/0001_staging_schema.sql").read_text()
+          db = sqlite3.connect(":memory:")
+          db.executescript(migration)
+
+          required = {
+              "products": {"id", "name", "country", "category", "price", "source_url", "affiliate_url", "status", "created_at"},
+              "tasks": {"id", "title", "description", "status", "scheduled_at", "executed_at", "lease_expires_at", "lease_token", "attempt_count", "created_at"},
+              "research_items": {"id", "title", "country", "category", "source_url", "details", "collected_at"},
+              "campaigns": {"id", "name", "channel", "content", "status", "created_at"},
+              "finance_entries": {"id", "type", "description", "amount", "currency", "entry_date"},
+              "agent_runs": {"id", "agent_name", "task", "status", "result", "started_at", "finished_at", "created_at"},
+              "app_settings": {"setting_key", "setting_value", "updated_at"},
+              "login_attempts": {"ip_hash", "window_started_at", "attempts"},
+          }
+          for table, expected in required.items():
+              actual = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+              assert expected <= actual, f"{table}: missing columns {sorted(expected - actual)}"
+
+          defaults = {
+              "products": ("status", "'new'"),
+              "tasks": ("status", "'pending'"),
+          }
+          for table, (column, expected) in defaults.items():
+              info = {row[1]: row[4] for row in db.execute(f"PRAGMA table_info({table})")}
+              assert info[column] == expected, f"{table}.{column}: expected default {expected}, got {info[column]}"
+
+          print("PASS: staging D1 schema created in an isolated database; required columns and defaults verified.")
+
+      - name: Test additive repair against a legacy staging schema
+        run: |
+          python - <<'PY'
+          import pathlib
+          import sqlite3
+
+          migration = pathlib.Path("cloudflare/migrations/staging/0002_repair_existing_staging_schema.sql").read_text()
+          db = sqlite3.connect(":memory:")
+          db.execute("""
+            CREATE TABLE tasks (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              title TEXT NOT NULL,
+              description TEXT,
+              status TEXT DEFAULT 'pending',
+              scheduled_at TEXT,
+              executed_at TEXT,
+              created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+          """)
+          db.execute("INSERT INTO tasks (title, description) VALUES (?, ?)", ("AUDITORIA: preservar", "registro legado"))
+          db.commit()
+
+          db.executescript(migration)
+
+          columns = {row[1]: row for row in db.execute("PRAGMA table_info(tasks)")}
+          required = {"lease_expires_at", "lease_token", "attempt_count"}
+          assert required <= columns.keys(), f"tasks: missing {sorted(required - columns.keys())}"
+          assert columns["attempt_count"][3] == 1, "attempt_count must be NOT NULL"
+          assert columns["attempt_count"][4] == "0", "attempt_count default must be zero"
+          row = db.execute("SELECT title, description, status, attempt_count FROM tasks WHERE id = 1").fetchone()
+          assert row == ("AUDITORIA: preservar", "registro legado", "pending", 0), f"legacy row changed: {row}"
+          login_columns = {row[1] for row in db.execute("PRAGMA table_info(login_attempts)")}
+          assert login_columns == {"ip_hash", "window_started_at", "attempts"}, login_columns
+          print("PASS: additive repair preserves legacy task data and creates the expected login_attempts schema.")
+          PY

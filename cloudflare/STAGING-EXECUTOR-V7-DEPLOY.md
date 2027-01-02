@@ -8,16 +8,33 @@
 - Não pesquisa na internet, não chama IA paga, não publica, não envia mensagens e não movimenta dinheiro.
 
 ## Antes de publicar
-1. Confirme que está no Worker **smartcenter-ai-staging**.
+1. Confirme que está no Worker **smartcenter-ai-staging**; nunca selecione `smartcenter-ai-engine`.
 2. Confirme que o binding D1 chamado `DB` aponta para **smartcenter-staging-db**.
-3. Confirme os secrets de homologação `APP_LOGIN_PASSWORD` e `APP_AUTH_SECRET`; não os copie para o código nem os envie no chat.
-4. Confirme que a migração `cloudflare/migrations/staging/0001_staging_schema.sql` já foi executada nesse banco.
-5. Faça backup/export do D1 de homologação.
+3. Faça backup/export do D1 de homologação antes de qualquer alteração de schema.
+4. A tabela `login_attempts` da migração é necessária para o limite persistente de tentativas de login (5 tentativas por janela de 15 minutos); a API guarda somente HMAC-SHA-256 do IP, usando `APP_AUTH_SECRET` como chave; o IP bruto não é armazenado. A tabela `tasks` também precisa de `lease_expires_at`, `lease_token` e `attempt_count` para recuperação segura e proteção contra finalização por uma execução antiga.
+5. Inspecione as tabelas e colunas existentes no D1 de homologação por consultas somente de leitura. O executor v7 exige, no mínimo, as tabelas `products`, `tasks`, `research_items`, `campaigns`, `finance_entries` e `agent_runs`; a tabela `tasks` precisa conter `executed_at`.
+6. **Somente se o banco de homologação estiver vazio**, aplique `cloudflare/migrations/staging/0001_staging_schema.sql`. Se já houver tabelas, não execute a migração: `CREATE TABLE IF NOT EXISTS` não corrige colunas ausentes nem altera defaults existentes. Faça uma migração corretiva separada após comparar o schema.
+7. Confirme os secrets de homologação `APP_LOGIN_PASSWORD` e `APP_AUTH_SECRET`; não os copie para o código nem os envie no chat.
+8. Não use nenhuma migração de staging no banco de produção `smartcenter-db`.
+
+## Diagnóstico do schema D1 (somente leitura)
+1. No D1 Console, selecione exclusivamente **smartcenter-staging-db**.
+2. Abra `cloudflare/migrations/staging/inspect_staging_schema.sql` no GitHub e copie a consulta completa.
+3. Execute a consulta no Console. Ela apenas lê `sqlite_schema` e `pragma_table_info`; não cria, altera ou apaga nada.
+4. Verifique se aparece `<TABLE MISSING>` e compare as colunas de `tasks`, principalmente `executed_at`, `lease_expires_at`, `lease_token` e `attempt_count`, além de `login_attempts`.
+5. Não aplique a migração `0001` em banco existente. Com o resultado do diagnóstico, prepare uma migração corretiva específica para as colunas realmente ausentes. Faça backup antes de qualquer alteração.
+
+## Migração corretiva para o schema existente
+A migração `cloudflare/migrations/staging/0002_repair_existing_staging_schema.sql` foi preparada para o estado observado no D1 de staging: adiciona `lease_expires_at`, `lease_token` e `attempt_count` à tabela `tasks`, e cria `login_attempts`. Ela é aditiva e preserva os registros existentes; não apaga nem recria tabelas.
+
+**Não é idempotente:** execute-a no máximo uma vez. Antes de aplicar, faça backup/export, repita as consultas de inspeção para confirmar que as três colunas ainda estão ausentes e que `login_attempts` ainda não existe. Se o estado mudou, não execute este arquivo sem preparar uma nova migração específica. A migração foi validada localmente contra uma estrutura equivalente e manteve uma linha de tarefa de teste, mas ainda **não foi executada no D1 remoto**.
+
+A aplicação no Console Cloudflare é uma ação manual e separada. Não aplique até confirmar o backup e a autorização do responsável pelo banco. Nunca execute no banco de produção.
 
 ## Publicação manual no Cloudflare
 1. Abra Workers & Pages → `smartcenter-ai-staging` → Edit code.
 2. Substitua o conteúdo pelo arquivo `cloudflare/staging-worker-v7.js` deste repositório.
-3. Salve e faça Deploy **somente no Worker de homologação**.
+3. Salve e faça Deploy **somente no Worker de homologação**, depois de validar o schema e o backup.
 4. Abra `https://smartcenter-ai-staging.vitorinovig.workers.dev/health`.
 5. Confirme `version: staging-2.2-observability`, `environment: testing`, `database: online` e `authConfigured: true`.
 
@@ -38,3 +55,28 @@ A rota autenticada `GET /api/agent-runs?limit=10` devolve as últimas execuçõe
 
 ## Limites conhecidos
 Este é um executor determinístico inicial, não um agente de IA autônomo. Relatórios e auditorias contam apenas registos existentes no D1. A pesquisa de tendências Amazon/Google, geração de links oficiais, criação de campanhas com dados externos e publicação social continuam desligadas e dependem de integrações e permissões próprias.
+
+## Preparação da integração OpenAI (sem chamadas e sem consumo)
+
+O endpoint autenticado `GET /api/ai/status` informa apenas se a configuração de homologação está completa. Ele **não chama a OpenAI**, não testa a chave e não consome créditos.
+
+A integração permanece bloqueada por padrão. Para uma futura ativação controlada, os valores serão configurados exclusivamente no Worker de homologação:
+- Secret `OPENAI_API_KEY`: chave da API (nunca no HTML, GitHub ou chat).
+- Variable `OPENAI_MODEL`: modelo aprovado após conferência de preço e disponibilidade.
+- Variable `AI_MONTHLY_BUDGET_USD`: teto mensal em USD; valor ausente ou zero mantém a IA sem prontidão.
+- Variables `AI_INPUT_USD_PER_1M` e `AI_OUTPUT_USD_PER_1M`: preços oficiais do modelo escolhido, em USD por milhão de tokens; ambos obrigatórios e positivos.
+
+Mesmo com esses valores configurados, chamadas de IA continuam desativadas enquanto `AI_ENABLED` não for exatamente `true`. **Não habilitar ainda:** antes de qualquer chamada paga, implementar e testar reserva atômica de orçamento, contabilização de tokens/custos reais, limite por requisição e bloqueio fail-closed. O endpoint atual é somente diagnóstico de configuração.
+
+## Ledger de orçamento de IA (preparação local, não ativado)
+
+O módulo `cloudflare/ai-budget.js` implementa funções de configuração mensal, reserva prévia, liberação e liquidação de uso, com valores inteiros em micro-USD. A migration `cloudflare/migrations/staging/0003_ai_budget_ledger.sql` cria as tabelas de orçamento, reservas e eventos de uso.
+
+- O módulo não faz chamadas de rede e ainda não está conectado a uma chamada OpenAI do Worker.
+- Os testes `scripts/test-ai-budget-ledger.py` verificam no SQLite isolado o teto mensal, a prevenção de reservas fantasma, liberação idempotente e sequência de liquidação.
+- O CI também verifica a sintaxe do módulo JavaScript.
+- Esses testes locais não substituem a validação do comportamento no D1 remoto.
+- A migration 0003 **não foi aplicada** no banco remoto. Antes de qualquer aplicação, é obrigatório backup/export de `smartcenter-staging-db`, inspeção atualizada do schema e autorização específica.
+- Não configurar `AI_ENABLED=true` e não adicionar a chave OpenAI até concluir a integração, revisar o cálculo de custo por requisição e testar o bloqueio no staging.
+
+A aprovação do CI valida apenas os testes automatizados executados em ambiente isolado; não significa que a integração paga esteja pronta para produção.
