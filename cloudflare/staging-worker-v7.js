@@ -112,16 +112,25 @@ async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskI
   const results = onlyTaskId === null ? await failExhaustedTasks(DB, now) : [];
   const eligibleSql = "attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))";
   const pending = onlyTaskId === null
-    ? await DB.prepare(`SELECT id, title, description FROM tasks WHERE ${eligibleSql} ORDER BY id ASC LIMIT ?`)
+    ? await DB.prepare(`SELECT id, title, description, attempt_count FROM tasks WHERE ${eligibleSql} ORDER BY id ASC LIMIT ?`)
         .bind(MAX_TASK_ATTEMPTS, now, now, MAX_TASKS_PER_RUN).all()
-    : await DB.prepare(`SELECT id, title, description FROM tasks WHERE id = ? AND ${eligibleSql}`)
+    : await DB.prepare(`SELECT id, title, description, attempt_count FROM tasks WHERE id = ? AND ${eligibleSql}`)
         .bind(onlyTaskId, MAX_TASK_ATTEMPTS, now, now).all();
   for (const task of pending.results || []) {
     const title = String(task.title || "");
     const kind = title.toUpperCase().startsWith("RELATORIO:") ? "report"
       : title.toUpperCase().startsWith("AUDITORIA:") ? "audit" : null;
     if (!kind) {
-      results.push({ id: task.id, status: "pending", reason: "Comando fora da lista permitida; requer revisão." });
+      const reason = "Comando fora da lista permitida; requer revisão manual.";
+      const reviewed = await DB.batch([
+        DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) SELECT 'scheduler', ?, 'needs_review', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ? AND attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?))))")
+          .bind(title, reason, now, now, now, task.id, MAX_TASK_ATTEMPTS, now, now),
+        DB.prepare("UPDATE tasks SET status = 'needs_review', lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND attempt_count < ? AND (scheduled_at IS NULL OR scheduled_at <= ?) AND (status = 'pending' OR (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= ?)))")
+          .bind(task.id, MAX_TASK_ATTEMPTS, now, now)
+      ]);
+      results.push(reviewed?.[1]?.meta?.changes > 0
+        ? { id: task.id, status: "needs_review", reason }
+        : { id: task.id, status: "skipped", reason: "Tarefa alterada por outra execução; nenhuma mudança aplicada." });
       continue;
     }
     if (!globalThis.crypto?.randomUUID) throw new Error("Secure UUID generation is unavailable.");
@@ -172,14 +181,15 @@ async function executeStagingTasks(DB, now = new Date().toISOString(), onlyTaskI
       results.push({ id: task.id, status: "completed" });
     } catch (error) {
       const message = String(error?.message || "Erro interno").slice(0, 300);
+      const retryStatus = (Number(task.attempt_count || 0) + 1) >= MAX_TASK_ATTEMPTS ? "failed" : "pending";
       const failed = await DB.batch([
         DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) SELECT ?, ?, 'failed', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?)")
           .bind(kind, title, message, now, now, now, task.id, leaseToken, now),
-        DB.prepare("UPDATE tasks SET status = 'failed', lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?")
+        DB.prepare(`UPDATE tasks SET status = '${retryStatus}', lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?`)
           .bind(task.id, leaseToken, now)
       ]);
       results.push(failed?.[1]?.meta?.changes > 0
-        ? { id: task.id, status: "failed", reason: message }
+        ? { id: task.id, status: retryStatus === "pending" ? "retry_scheduled" : "failed", reason: message }
         : { id: task.id, status: "lease_lost", reason: "A execução perdeu a posse da tarefa após um erro." });
     }
   }

@@ -20,9 +20,12 @@ Date: 2027-01-01
 - Automated tests use a mocked D1 implementation; they do not prove real network interruption behavior, browser storage behavior, or concurrent requests against remote D1.
 
 ### Scheduler
-- The current staging worker's scheduled() handler only writes a scheduler-trigger receipt to agent_runs.
-- It does not claim, lease, execute, retry, or complete rows in tasks.
-- Therefore, a Cron Trigger would currently create receipt records only; it would not run queued tasks. Do not describe this as an operational task scheduler.
+- The Worker imports the deterministic executor from `cloudflare/task-executor.js` and invokes it from `scheduled()`.
+- Migration `0006_task_execution_leases.sql` adds `attempt_count`, `lease_expires_at`, and `lease_token` to tasks, plus an eligibility index. It must be applied after migrations 0002–0005 on a backed-up staging database.
+- Only task titles beginning with `RELATORIO:` or `AUDITORIA:` are executed. Unknown task titles are moved to `needs_review` once they become due, recorded once in `agent_runs`, and removed from the automatic queue.
+- The executor limits each cycle to five tasks, uses five-minute leases, and stops after three attempts. Transient execution errors return a task to `pending` while attempts remain; the third failed attempt becomes `failed` for manual review. Lease-token checks gate finalization.
+- The current deterministic actions only count existing D1 records. They do not call paid AI APIs, browse external sources, publish campaigns, send messages, buy products, or move money.
+- The executor has not been validated against live Cloudflare D1 or a real Cron Trigger. Do not deploy or enable Cron until staging migration and integration tests are approved and completed.
 
 ## Safe staging validation sequence
 
@@ -33,7 +36,7 @@ Date: 2027-01-01
 5. Configure a Cloudflare-supported login rate limit and verify allowed/blocked behavior.
 6. Only after explicit approval, apply staging migrations and deploy the reviewed staging Worker.
 7. Test login, token expiry, CRUD, offline retry, duplicate retry and browser reconnection using non-production test records.
-8. Only after those pass, implement and test actual task claiming/execution separately from Cron receipt logging.
+8. Verify the deterministic task executor in staging with controlled test records: supported `AUDITORIA:` and `RELATORIO:` tasks must complete, unsupported tasks must move to `needs_review`, and retry/lease behavior must match the documented limits. Do not enable a recurring Cron until these live checks pass.
 
 ## Explicit non-actions
 - No remote D1 database was changed.

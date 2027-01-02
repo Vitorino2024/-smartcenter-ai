@@ -20,7 +20,7 @@ class FakeDB {
           return { results: db.tasks.filter(t => t.status === "running" && t.attempt_count >= values[0] &&
             (t.lease_expires_at == null || t.lease_expires_at <= values[1])).slice(0, values[2]) };
         }
-        if (sql.includes("SELECT id, title, description FROM tasks")) {
+        if (sql.includes("SELECT id, title, description, attempt_count FROM tasks")) {
           const onlyId = sql.includes("WHERE id = ?");
           const offset = onlyId ? 1 : 0;
           const rows = db.tasks.filter(t => (!onlyId || t.id === values[0]) &&
@@ -57,7 +57,14 @@ class FakeDB {
             const token = values[values.length - 2];
             const now = values[values.length - 1];
             const t = db.tasks.find(x => x.id === id);
-            if (sql.includes("attempt_count >= ?")) {
+            if (sql.includes("'needs_review'")) {
+              const reviewId = values[5], maxAttempts = values[6], reviewNow = values[7];
+              const reviewTask = db.tasks.find(x => x.id === reviewId);
+              allowed = Boolean(reviewTask && reviewTask.attempt_count < maxAttempts &&
+                (reviewTask.scheduled_at == null || reviewTask.scheduled_at <= reviewNow) &&
+                (reviewTask.status === "pending" || (reviewTask.status === "running" &&
+                  (reviewTask.lease_expires_at == null || reviewTask.lease_expires_at <= reviewNow))));
+            } else if (sql.includes("attempt_count >= ?")) {
               allowed = Boolean(t && t.status === "running" && t.attempt_count >= values[values.length - 2] &&
                 (t.lease_expires_at == null || t.lease_expires_at <= now));
             } else {
@@ -68,10 +75,10 @@ class FakeDB {
           if (allowed) {
             const exhaustedInsert = sql.includes("SELECT 'scheduler'");
             db.runs.push({
-              agent_name: exhaustedInsert ? "scheduler" : values[0],
-              task: exhaustedInsert ? values[0] : values[1],
-              status: sql.includes("'completed'") ? "completed" : "failed",
-              result: exhaustedInsert ? values[1] : values[2]
+              agent_name: exhaustedInsert || sql.includes("'needs_review'") ? "scheduler" : values[0],
+              task: exhaustedInsert ? values[0] : sql.includes("'needs_review'") ? values[0] : values[1],
+              status: sql.includes("'completed'") ? "completed" : sql.includes("'needs_review'") ? "needs_review" : "failed",
+              result: exhaustedInsert ? values[1] : sql.includes("'needs_review'") ? values[1] : values[2]
             });
           }
           return { meta: { changes: allowed ? 1 : 0 } };
@@ -82,14 +89,23 @@ class FakeDB {
           if (ok) { t.status = "completed"; t.executed_at = values[0]; t.lease_expires_at = null; t.lease_token = null; }
           return { meta: { changes: ok ? 1 : 0 } };
         }
-        if (sql.startsWith("UPDATE tasks SET status = 'failed'")) {
+        if (sql.startsWith("UPDATE tasks SET status = 'needs_review'")) {
+          const t = db.tasks.find(x => x.id === values[0]);
+          const ok = Boolean(t && t.attempt_count < values[1] &&
+            (t.scheduled_at == null || t.scheduled_at <= values[2]) &&
+            (t.status === "pending" || (t.status === "running" &&
+              (t.lease_expires_at == null || t.lease_expires_at <= values[3]))));
+          if (ok) { t.status = "needs_review"; t.lease_expires_at = null; t.lease_token = null; }
+          return { meta: { changes: ok ? 1 : 0 } };
+        }
+        if (/^UPDATE tasks SET status = '(failed|pending)'/.test(sql)) {
           const exhausted = sql.includes("attempt_count >=");
           const t = db.tasks.find(x => x.id === values[0]);
           const ok = exhausted
             ? Boolean(t && t.status === "running" && t.attempt_count >= values[1] &&
               (t.lease_expires_at == null || t.lease_expires_at <= values[2]))
             : Boolean(t && t.status === "running" && t.lease_token === values[1] && t.lease_expires_at > values[2]);
-          if (ok) { t.status = "failed"; t.lease_expires_at = null; t.lease_token = null; }
+          if (ok) { t.status = sql.includes("SET status = 'pending'") ? "pending" : "failed"; t.lease_expires_at = null; t.lease_token = null; }
           return { meta: { changes: ok ? 1 : 0 } };
         }
         throw new Error("Comando run não reconhecido: " + sql);
@@ -119,12 +135,15 @@ const db = new FakeDB([
 const out = await executeStagingTasks(db, "2026-12-20T12:00:00.000Z");
 assert.equal(out.find(x => x.id === 1).status, "completed");
 assert.equal(out.find(x => x.id === 2).status, "completed");
-assert.equal(out.find(x => x.id === 3).status, "pending");
-assert.equal(db.tasks.find(x => x.id === 3).status, "pending");
-assert.equal(db.runs.length, 2);
+assert.equal(out.find(x => x.id === 3).status, "needs_review");
+assert.equal(db.tasks.find(x => x.id === 3).status, "needs_review");
+assert.equal(db.runs.length, 3);
 assert.equal(JSON.parse(db.runs[0].result).type, "audit");
 assert.equal(JSON.parse(db.runs[1].result).type, "report");
-console.log("PASS: auditoria e relatório executados; comando não permitido permaneceu pendente.");
+assert.equal(db.runs[2].status, "needs_review");
+assert.deepEqual(await executeStagingTasks(db, "2026-12-20T12:00:00.000Z"), []);
+assert.equal(db.runs.length, 3);
+console.log("PASS: auditoria e relatório executados; comando não permitido encaminhado uma única vez para revisão.");
 
 const concurrent = new FakeDB([{ id: 4, title: "AUDITORIA: concorrência", description: "" }]);
 const [a, b] = await Promise.all([
@@ -138,8 +157,9 @@ console.log("PASS: duas execuções concorrentes não duplicaram a tarefa.");
 const failingLog = new FakeDB([{ id: 5, title: "AUDITORIA: falha no histórico", description: "" }]);
 failingLog.failCompletedLog = true;
 const failed = await executeStagingTasks(failingLog, "2026-12-20T12:00:00.000Z");
-assert.equal(failed[0].status, "failed");
-assert.equal(failingLog.tasks[0].status, "failed");
+assert.equal(failed[0].status, "retry_scheduled");
+assert.equal(failingLog.tasks[0].status, "pending");
+assert.equal(failingLog.tasks[0].attempt_count, 1);
 assert.equal(failingLog.runs.some(run => run.status === "completed"), false);
 assert.equal(failingLog.runs.some(run => run.status === "failed"), true);
 console.log("PASS: falha ao gravar histórico não deixa tarefa marcada como concluída.");

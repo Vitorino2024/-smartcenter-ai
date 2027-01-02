@@ -7,7 +7,14 @@ const path = require('node:path');
 let workerPromise;
 async function worker() {
   if (!workerPromise) {
-    const source = fs.readFileSync(path.join(__dirname, '..', 'cloudflare', 'worker.js'), 'utf8');
+    let source = fs.readFileSync(path.join(__dirname, '..', 'cloudflare', 'worker.js'), 'utf8');
+    const executorPath = path.join(__dirname, '..', 'cloudflare', 'task-executor.js');
+    const executorSource = fs.readFileSync(executorPath, 'utf8');
+    const executorUrl = 'data:text/javascript;base64,' + Buffer.from(executorSource).toString('base64');
+    source = source.replace(
+      'import { executeStagingTasks } from "./task-executor.js";',
+      'const { executeStagingTasks } = await import("' + executorUrl + '");'
+    );
     workerPromise = import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
   }
   return workerPromise;
@@ -247,3 +254,132 @@ test('login fails closed when the rate limiting service errors', async () => {
   const response=await handler.fetch(new Request('https://worker.example/api/login',{method:'POST',headers:{Origin:'https://vitorino2024.github.io','cf-connecting-ip':'203.0.113.10','content-type':'application/json'},body:JSON.stringify({password:env.APP_LOGIN_PASSWORD})}),env);
   assert.equal(response.status,503);
 });
+
+function makeSchedulerEnv() {
+  const calls = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        let values = [];
+        return {
+          bind(...args) { values = args; return this; },
+          async all() { calls.push({ sql, values, method: "all" }); return { results: [] }; },
+          async run() { calls.push({ sql, values, method: "run" }); return { meta: { changes: 1 } }; }
+        };
+      }
+    }
+  };
+  return { env, calls };
+}
+
+async function invokeScheduled(handler, env) {
+  const pending = [];
+  const ctx = { waitUntil(promise) { pending.push(promise); } };
+  await handler.scheduled({ scheduledTime: Date.parse("2027-01-01T12:00:00.000Z") }, env, ctx);
+  await Promise.all(pending);
+}
+
+test("main Worker scheduled handler is disabled unless staging execution is explicitly enabled", async () => {
+  const { env, calls } = makeSchedulerEnv();
+  const { default: handler } = await worker();
+  await invokeScheduled(handler, env);
+  assert.equal(calls.length, 0);
+});
+
+test("main Worker scheduled handler invokes the tested executor only with staging opt-in", async () => {
+  const { env, calls } = makeSchedulerEnv();
+  env.ENVIRONMENT = "staging";
+  env.TASK_EXECUTOR_ENABLED = "true";
+  const { default: handler } = await worker();
+  await invokeScheduled(handler, env);
+  assert.ok(calls.some(x => x.method === "all" && x.sql.includes("SELECT id, title, description, attempt_count FROM tasks")));
+  assert.ok(calls.some(x => x.method === "run" && x.sql.includes("INSERT INTO agent_runs") && x.values[0] === "scheduler"));
+});
+
+test("standalone staging Worker scheduled handler invokes its aligned executor", async () => {
+  const { env, calls } = makeSchedulerEnv();
+  const source = fs.readFileSync(path.join(__dirname, "..", "cloudflare", "staging-worker-v7.js"), "utf8");
+  const { default: handler } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+  await invokeScheduled(handler, env);
+  assert.ok(calls.some(x => x.method === "all" && x.sql.includes("SELECT id, title, description, attempt_count FROM tasks")));
+  assert.ok(calls.some(x => x.method === "run" && x.sql.includes("INSERT INTO agent_runs") && x.values[0] === "scheduler"));
+});
+
+function makeExecutingSchedulerEnv() {
+  const calls = [];
+  const task = { id: 77, title: "AUDITORIA: teste agendado", description: "", status: "pending",
+    scheduled_at: null, attempt_count: 0, lease_expires_at: null, lease_token: null };
+  const runs = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        let values = [];
+        return {
+          bind(...args) { values = args; return this; },
+          async all() {
+            calls.push({ sql, values, method: "all" });
+            if (sql.includes("SELECT id, title FROM tasks WHERE status = 'running'")) return { results: [] };
+            if (sql.includes("SELECT id, title, description, attempt_count FROM tasks")) {
+              const eligible = task.status === "pending" && task.attempt_count < values[0] &&
+                (task.scheduled_at === null || task.scheduled_at <= values[1]);
+              return { results: eligible ? [{ ...task }] : [] };
+            }
+            throw new Error("Unexpected scheduler query: " + sql);
+          },
+          async first() { calls.push({ sql, values, method: "first" }); return { n: 1 }; },
+          async run() {
+            calls.push({ sql, values, method: "run" });
+            if (sql.startsWith("UPDATE tasks SET status = 'running'")) {
+              if (task.status !== "pending" || task.attempt_count >= values[3]) return { meta: { changes: 0 } };
+              task.status = "running"; task.attempt_count += 1;
+              task.lease_expires_at = values[0]; task.lease_token = values[1];
+              return { meta: { changes: 1 } };
+            }
+            if (sql.includes("INSERT INTO agent_runs")) {
+              runs.push({
+                agent_name: values[0], task: values[1],
+                status: sql.includes("'completed'") ? "completed" : sql.includes("'failed'") ? "failed" : values[2],
+                result: sql.includes("SELECT ?, ?,") ? values[2] : values[3]
+              });
+              return { meta: { changes: 1 } };
+            }
+            if (sql.startsWith("UPDATE tasks SET status = 'completed'")) {
+              const ok = task.status === "running" && task.id === values[1] &&
+                task.lease_token === values[2] && task.lease_expires_at > values[3];
+              if (ok) { task.status = "completed"; task.lease_expires_at = null; task.lease_token = null; }
+              return { meta: { changes: ok ? 1 : 0 } };
+            }
+            return { meta: { changes: 1 } };
+          }
+        };
+      },
+      async batch(statements) {
+        const beforeTask = { ...task };
+        const beforeRuns = runs.length;
+        try {
+          const results = [];
+          for (const statement of statements) results.push(await statement.run());
+          return results;
+        } catch (error) {
+          Object.assign(task, beforeTask);
+          runs.length = beforeRuns;
+          throw error;
+        }
+      }
+    }
+  };
+  return { env, calls, task, runs };
+}
+
+test("standalone staging Worker executes an eligible audit task through scheduled()", async () => {
+  const { env, calls, task, runs } = makeExecutingSchedulerEnv();
+  const source = fs.readFileSync(path.join(__dirname, "..", "cloudflare", "staging-worker-v7.js"), "utf8");
+  const { default: handler } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+  await invokeScheduled(handler, env);
+  assert.equal(task.status, "completed");
+  assert.equal(task.attempt_count, 1);
+  assert.equal(task.lease_token, null);
+  assert.ok(runs.some(run => run.agent_name === "auditor" && run.status === "completed"), JSON.stringify({ task, runs, calls: calls.map(call => ({ method: call.method, sql: call.sql, values: call.values })) }));
+  assert.ok(calls.some(call => call.method === "run" && call.sql.includes("INSERT INTO agent_runs") && call.values[1] === "Ciclo de tarefas de homologação"));
+});
+

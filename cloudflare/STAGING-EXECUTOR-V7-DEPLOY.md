@@ -4,18 +4,21 @@
 - O Cron do Worker lê até 5 tarefas pendentes por ciclo.
 - Executa somente títulos iniciados por `RELATORIO:` ou `AUDITORIA:`.
 - Regista o resultado em `agent_runs` e atualiza a tarefa para `completed`.
-- Comandos `MANUAL:` e outros títulos ficam pendentes.
+- Falhas transitórias libertam a tarefa para nova tentativa; após três tentativas, a tarefa fica `failed` para revisão manual.
+- Cada ciclo processa no máximo cinco tarefas e cada reivindicação usa um lease de cinco minutos com token exclusivo.
+- Comandos `MANUAL:` e outros títulos são movidos uma única vez para `needs_review`, com motivo registado em `agent_runs`; não voltam à fila automática.
 - Não pesquisa na internet, não chama IA paga, não publica, não envia mensagens e não movimenta dinheiro.
 
 ## Antes de publicar
 1. Confirme que está no Worker **smartcenter-ai-staging**; nunca selecione `smartcenter-ai-engine`.
-2. Confirme que o binding D1 chamado `DB` aponta para **smartcenter-staging-db**.
-3. Faça backup/export do D1 de homologação antes de qualquer alteração de schema.
-4. A tabela `login_attempts` da migração é necessária para o limite persistente de tentativas de login (5 tentativas por janela de 15 minutos); a API guarda somente hash SHA-256 do IP, não o IP bruto. A tabela `tasks` também precisa de `lease_expires_at`, `lease_token` e `attempt_count` para recuperação segura e proteção contra finalização por uma execução antiga.
-5. Inspecione as tabelas e colunas existentes no D1 de homologação por consultas somente de leitura. O executor v7 exige, no mínimo, as tabelas `products`, `tasks`, `research_items`, `campaigns`, `finance_entries` e `agent_runs`; a tabela `tasks` precisa conter `executed_at`.
-6. **Somente se o banco de homologação estiver vazio**, aplique `cloudflare/migrations/staging/0001_staging_schema.sql`. Se já houver tabelas, não execute a migração: `CREATE TABLE IF NOT EXISTS` não corrige colunas ausentes nem altera defaults existentes. Faça uma migração corretiva separada após comparar o schema.
-7. Confirme os secrets de homologação `APP_LOGIN_PASSWORD` e `APP_AUTH_SECRET`; não os copie para o código nem os envie no chat.
-8. Não use nenhuma migração de staging no banco de produção `smartcenter-db`.
+2. O Worker principal `cloudflare/worker.js` também contém o executor, mas agora fica bloqueado por padrão. Só executa quando `ENVIRONMENT=staging` e `TASK_EXECUTOR_ENABLED=true`; não configure esses valores no Worker de produção.
+3. Confirme que o binding D1 chamado `DB` aponta para **smartcenter-staging-db**.
+4. Faça backup/export do D1 de homologação antes de qualquer alteração de schema.
+5. A tabela `login_attempts` da migração é necessária para o limite persistente de tentativas de login (5 tentativas por janela de 15 minutos); a API guarda somente hash SHA-256 do IP, não o IP bruto. A tabela `tasks` também precisa de `lease_expires_at`, `lease_token` e `attempt_count` para recuperação segura e proteção contra finalização por uma execução antiga.
+6. Inspecione as tabelas e colunas existentes no D1 de homologação por consultas somente de leitura. O executor v7 exige, no mínimo, as tabelas `products`, `tasks`, `research_items`, `campaigns`, `finance_entries` e `agent_runs`; a tabela `tasks` precisa conter `executed_at`.
+7. **Somente se o banco de homologação estiver vazio**, aplique `cloudflare/migrations/staging/0001_staging_schema.sql`. Se já houver tabelas, não execute a migração: `CREATE TABLE IF NOT EXISTS` não corrige colunas ausentes nem altera defaults existentes. Faça uma migração corretiva separada após comparar o schema.
+8. Confirme os secrets de homologação `APP_LOGIN_PASSWORD` e `APP_AUTH_SECRET`; não os copie para o código nem os envie no chat.
+9. Não use nenhuma migração de staging no banco de produção `smartcenter-db`.
 
 ## Diagnóstico do schema D1 (somente leitura)
 1. No D1 Console, selecione exclusivamente **smartcenter-staging-db**.
@@ -44,7 +47,7 @@ A aplicação no Console Cloudflare é uma ação manual e separada. Não apliqu
 3. Crie uma tarefa do tipo **Auditoria dos registos** com descrição `teste controlado`.
 4. No Worker, abra Logs e use o botão de teste do evento Scheduled, se disponível, para disparar uma execução de teste.
 5. Reabra o painel e confirme a tarefa como concluída e o resultado de auditoria em `agent_runs` (via D1 Console).
-6. Crie um comando **Tarefa manual** e confirme que ele continua pendente.
+6. Crie um comando **Tarefa manual** e confirme que ele passa para `needs_review`, com um único registo correspondente em `agent_runs`; confirme que não volta à fila automática.
 7. Se qualquer passo falhar, remova o Cron e volte ao arquivo Worker v6 anterior de homologação.
 
 ## Agendamento
@@ -52,6 +55,12 @@ Somente depois de os testes acima passarem, configure um Cron conservador, por e
 
 ## Histórico de execuções (v2.2)
 A rota autenticada `GET /api/agent-runs?limit=10` devolve as últimas execuções, com limite máximo de 20 linhas. Ela é somente de leitura e é usada pelo botão **Ver últimas execuções** no painel. A rota exige o token obtido no login; não exponha secrets nem remova a autenticação.
+
+## Regras de retry e recuperação
+
+O executor consulta `attempt_count` antes de reivindicar uma tarefa. Comandos fora da allowlist passam para `needs_review` apenas quando a data de agendamento chega, são registados uma vez em `agent_runs` e deixam de ser elegíveis para ciclos automáticos. Uma falha durante a execução regista um evento `failed` em `agent_runs` e devolve a tarefa a `pending` enquanto ainda houver tentativas; na terceira tentativa, a tarefa passa a `failed`. Uma tarefa `running` cujo lease expirou pode ser recuperada por outro ciclo, desde que ainda esteja abaixo do limite. A finalização exige o mesmo `lease_token` e um lease ainda válido, impedindo que uma execução antiga sobrescreva a posse de outra.
+
+O CI verifica a paridade das regras críticas entre `cloudflare/task-executor.js` e o Worker standalone `cloudflare/staging-worker-v7.js`, além dos testes comportamentais do executor compartilhado. Ainda assim, isso não substitui um teste live em D1 de homologação.
 
 ## Limites conhecidos
 Este é um executor determinístico inicial, não um agente de IA autônomo. Relatórios e auditorias contam apenas registos existentes no D1. A pesquisa de tendências Amazon/Google, geração de links oficiais, criação de campanhas com dados externos e publicação social continuam desligadas e dependem de integrações e permissões próprias.

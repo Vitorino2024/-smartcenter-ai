@@ -1,8 +1,11 @@
+import { executeStagingTasks } from "./task-executor.js";
 /** SmartCenter AI Worker v6 — authenticated D1 API foundation.
  * Required Cloudflare configuration:
  *   D1 binding: DB
  *   Secrets: APP_LOGIN_PASSWORD, APP_AUTH_SECRET (32+ random characters)
  *   APP_AUTH_SECRET must never be exposed to the browser or committed.
+ * Scheduled task execution is fail-closed and requires ENVIRONMENT=staging
+ * plus TASK_EXECUTOR_ENABLED=true. Keep it disabled in production.
  * This release deliberately does not call paid AI APIs. AI agents are not yet enabled.
  */
 const ALLOWED_ORIGIN = "https://vitorino2024.github.io";
@@ -204,11 +207,14 @@ export default {
     }
   },
   async scheduled(controller, env, ctx) {
+    if (env.ENVIRONMENT !== "staging" || env.TASK_EXECUTOR_ENABLED !== "true") return;
     ctx.waitUntil((async () => {
-      const now = new Date(controller.scheduledTime || Date.now()).toISOString();
+      const startedAt = new Date(controller.scheduledTime || Date.now()).toISOString();
+      const results = await executeStagingTasks(env.DB, startedAt);
+      const finishedAt = new Date().toISOString();
       await env.DB.prepare("INSERT INTO agent_runs (agent_name,task,status,result,started_at,finished_at,created_at) VALUES (?,?,?,?,?,?,?)")
-        .bind("scheduler", "Verificação de gatilho Cron", "received",
-          "Gatilho recebido. Nenhum agente ou ação externa foi executado nesta versão.", now, now, now).run();
+        .bind("scheduler", "Ciclo de tarefas determinístico", "completed",
+          JSON.stringify({ processed: results.length, results }), startedAt, finishedAt, finishedAt).run();
     })());
   }
 };
