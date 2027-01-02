@@ -4,6 +4,8 @@ import { executeStagingTasks } from "./task-executor.js";
  *   D1 binding: DB
  *   Secrets: APP_LOGIN_PASSWORD, APP_AUTH_SECRET (32+ random characters)
  *   APP_AUTH_SECRET must never be exposed to the browser or committed.
+ * Scheduled task execution is fail-closed and requires ENVIRONMENT=staging
+ * plus TASK_EXECUTOR_ENABLED=true. Keep it disabled in production.
  * This release deliberately does not call paid AI APIs. AI agents are not yet enabled.
  */
 const ALLOWED_ORIGIN = "https://vitorino2024.github.io";
@@ -205,6 +207,7 @@ export default {
     }
   },
   async scheduled(controller, env, ctx) {
+    if (env.ENVIRONMENT !== "staging" || env.TASK_EXECUTOR_ENABLED !== "true") return;
     ctx.waitUntil((async () => {
       const startedAt = new Date(controller.scheduledTime || Date.now()).toISOString();
       const results = await executeStagingTasks(env.DB, startedAt);
