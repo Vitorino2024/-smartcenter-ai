@@ -11,6 +11,7 @@
 
 ## Antes de publicar
 1. Confirme que está no Worker **smartcenter-ai-staging**; nunca selecione `smartcenter-ai-engine`.
+2. O Worker principal `cloudflare/worker.js` também contém o executor, mas agora fica bloqueado por padrão. Só executa quando `ENVIRONMENT=staging` e `TASK_EXECUTOR_ENABLED=true`; não configure esses valores no Worker de produção.
 2. Confirme que o binding D1 chamado `DB` aponta para **smartcenter-staging-db**.
 3. Faça backup/export do D1 de homologação antes de qualquer alteração de schema.
 4. A tabela `login_attempts` da migração é necessária para o limite persistente de tentativas de login (5 tentativas por janela de 15 minutos); a API guarda somente hash SHA-256 do IP, não o IP bruto. A tabela `tasks` também precisa de `lease_expires_at`, `lease_token` e `attempt_count` para recuperação segura e proteção contra finalização por uma execução antiga.
