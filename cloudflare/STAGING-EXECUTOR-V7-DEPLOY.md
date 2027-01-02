@@ -46,7 +46,7 @@ A aplicação no Console Cloudflare é uma ação manual e separada. Não apliqu
 3. Crie uma tarefa do tipo **Auditoria dos registos** com descrição `teste controlado`.
 4. No Worker, abra Logs e use o botão de teste do evento Scheduled, se disponível, para disparar uma execução de teste.
 5. Reabra o painel e confirme a tarefa como concluída e o resultado de auditoria em `agent_runs` (via D1 Console).
-6. Crie um comando **Tarefa manual** e confirme que ele continua pendente.
+6. Crie um comando **Tarefa manual** e confirme que ele passa para `needs_review`, com um único registo correspondente em `agent_runs`; confirme que não volta à fila automática.
 7. Se qualquer passo falhar, remova o Cron e volte ao arquivo Worker v6 anterior de homologação.
 
 ## Agendamento
