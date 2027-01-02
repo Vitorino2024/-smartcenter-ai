@@ -279,8 +279,17 @@ async function invokeScheduled(handler, env) {
   await Promise.all(pending);
 }
 
-test("main Worker scheduled handler invokes the tested executor and records its cycle", async () => {
+test("main Worker scheduled handler is disabled unless staging execution is explicitly enabled", async () => {
   const { env, calls } = makeSchedulerEnv();
+  const { default: handler } = await worker();
+  await invokeScheduled(handler, env);
+  assert.equal(calls.length, 0);
+});
+
+test("main Worker scheduled handler invokes the tested executor only with staging opt-in", async () => {
+  const { env, calls } = makeSchedulerEnv();
+  env.ENVIRONMENT = "staging";
+  env.TASK_EXECUTOR_ENABLED = "true";
   const { default: handler } = await worker();
   await invokeScheduled(handler, env);
   assert.ok(calls.some(x => x.method === "all" && x.sql.includes("SELECT id, title, description, attempt_count FROM tasks")));
